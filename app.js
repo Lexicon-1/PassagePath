@@ -1,5 +1,8 @@
 (function () {
-  const data = window.AUTHORS_PURPOSE_DATA;
+  const legacySkillData = window.AUTHORS_PURPOSE_DATA;
+  const readingSkillsData = window.READING_SKILLS_DATA || {
+    skills: legacySkillData?.units ? [normalizeLegacySkillPackage(legacySkillData)] : [],
+  };
   const selectionsData = window.READING_SELECTIONS_DATA || { selections: [] };
   const stateKey = "passagePathPrototypeState";
   const legacyStateKey = "authorsPurposePrototypeState";
@@ -7,25 +10,33 @@
   const selectionProgressKey = "passagePathSelectionProgress";
   const unlockKey = "authorsPurposePrototypePremiumUnlocked";
   const submittedSelectionTestKey = "passagePathSubmittedSelectionTests";
+  const accountStateKey = "passagePathAccountState";
+  const pendingPurchaseKey = "passagePathPendingPurchase";
+  const freeLevelLimit = 3;
+  const premiumLevelStart = 4;
   const liveGrades = [3, 4, 5];
   const defaultGrade = 4;
 
   const appRoot = document.getElementById("appRoot");
   const resetBtn = document.getElementById("resetBtn");
+  const accountBtn = document.getElementById("accountBtn");
   const stopAudioBtn = document.getElementById("stopAudioBtn");
 
-  if (!data || !Array.isArray(data.units)) {
+  const skillPackages = (readingSkillsData.skills || []).filter((skill) => skill && Array.isArray(skill.units));
+  const selections = selectionsData.selections || [];
+
+  if (!skillPackages.length && !selections.length) {
     appRoot.innerHTML = '<div class="empty-state">Content could not be loaded.</div>';
     return;
   }
 
-  const levels = data.units;
-  const selections = selectionsData.selections || [];
+  const defaultSkillId = skillPackages.find((skill) => Number(skill.grade) === defaultGrade)?.skill_id || skillPackages[0]?.skill_id || "";
   const defaultSelectionId = selections.find((selection) => selection.grade === defaultGrade)?.selection_id || selections[0]?.selection_id || "";
   const defaultState = {
     view: "dashboard",
     grade: defaultGrade,
     track: "selections",
+    skillId: defaultSkillId,
     level: 1,
     passage: 0,
     skillQuestionIndex: 0,
@@ -42,6 +53,8 @@
   let selectionProgress = readJson(selectionProgressKey, {});
   let premiumUnlocked = readJson(unlockKey, false);
   let submittedSelectionTests = readJson(submittedSelectionTestKey, {});
+  let accountState = normalizeAccountState(readJson(accountStateKey, {}));
+  let pendingPurchase = readJson(pendingPurchaseKey, null);
   let activeUtterance = null;
   let lastScreenName = "";
   let lastFocusedElement = null;
@@ -74,17 +87,36 @@
     },
   ];
 
+  function normalizeLegacySkillPackage(value) {
+    return {
+      ...value,
+      skill_id: `g${value.grade || 3}-${String(value.skill || value.topic || "reading-skill").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`,
+      code: value.code || "AP",
+      description: value.description || "Practice reading questions with text evidence.",
+    };
+  }
+
+  function skillsForGrade(grade) {
+    return skillPackages.filter((skill) => Number(skill.grade) === Number(grade));
+  }
+
+  function firstSkillForGrade(grade) {
+    return skillsForGrade(grade)[0] || skillPackages[0] || null;
+  }
+
   function normalizeState(value) {
     const requestedGrade = Number(value?.grade) || defaultGrade;
     const grade = liveGrades.includes(requestedGrade) ? requestedGrade : defaultGrade;
     const gradeSelection = selections.find((selection) => selection.grade === grade)?.selection_id || defaultSelectionId;
     const requestedSelection = selections.find((selection) => selection.selection_id === value?.selectionId && selection.grade === grade);
+    const gradeSkill = skillsForGrade(grade).find((skill) => skill.skill_id === value?.skillId) || firstSkillForGrade(grade);
     const requestedView = value?.view;
     return {
       ...defaultState,
       ...value,
       grade,
       track: value?.track === "skills" ? "skills" : "selections",
+      skillId: gradeSkill?.skill_id || defaultSkillId,
       view: requestedView === "practice" || requestedView === "selection" ? requestedView : "dashboard",
       level: Math.min(10, Math.max(1, Number(value?.level) || 1)),
       passage: Math.max(0, Number(value?.passage) || 0),
@@ -110,6 +142,18 @@
     localStorage.setItem(key, JSON.stringify(value));
   }
 
+  function normalizeAccountState(value) {
+    const profile = value?.profile && value.profile.id ? value.profile : null;
+    return {
+      status: profile ? "signed-in" : "guest",
+      profile,
+      entitlements: Array.isArray(value?.entitlements) ? value.entitlements : [],
+      library: Array.isArray(value?.library) ? value.library : [],
+      progressSync: value?.progressSync || "local",
+      lastSyncedAt: value?.lastSyncedAt || null,
+    };
+  }
+
   function escapeHtml(value) {
     return String(value ?? "")
       .replace(/&/g, "&amp;")
@@ -126,8 +170,17 @@
     return Math.min(max, Math.max(min, value));
   }
 
+  function currentSkillPackage() {
+    return skillsForGrade(state.grade).find((skill) => skill.skill_id === state.skillId) || firstSkillForGrade(state.grade);
+  }
+
+  function currentSkillLevels() {
+    return currentSkillPackage()?.units || [];
+  }
+
   function currentUnit() {
-    return levels.find((unit) => unit.level === state.level) || levels[0];
+    const units = currentSkillLevels();
+    return units.find((unit) => unit.level === state.level) || units[0] || null;
   }
 
   function itemProgress(itemId) {
@@ -194,7 +247,7 @@
   }
 
   function levelStats(level) {
-    const unit = levels.find((entry) => entry.level === level) || levels[0];
+    const unit = currentSkillLevels().find((entry) => entry.level === level) || currentSkillLevels()[0];
     const questions = flatSkillItems(unit).map((entry) => entry.question);
     const answered = questions.filter((question) => itemProgress(question.item_id));
     const correct = answered.filter((question) => itemProgress(question.item_id).correct).length;
@@ -202,10 +255,29 @@
   }
 
   function overallStats() {
-    const questions = levels.flatMap((unit) => flatSkillItems(unit).map((entry) => entry.question));
+    const questions = currentSkillLevels().flatMap((unit) => flatSkillItems(unit).map((entry) => entry.question));
     const answered = questions.filter((question) => itemProgress(question.item_id)).length;
     const correct = questions.filter((question) => itemProgress(question.item_id)?.correct).length;
     return { total: questions.length, answered, correct };
+  }
+
+  function skillAllQuestions(skill) {
+    return (skill?.units || []).flatMap((unit) => flatSkillItems(unit).map((entry) => entry.question));
+  }
+
+  function skillStats(skill) {
+    const questions = skillAllQuestions(skill);
+    const answered = questions.filter((question) => itemProgress(question.item_id));
+    const correct = answered.filter((question) => itemProgress(question.item_id).correct).length;
+    return { total: questions.length, answered: answered.length, correct };
+  }
+
+  function gradeSkillStats(grade) {
+    const gradeSkills = skillsForGrade(grade);
+    const questions = gradeSkills.flatMap((skill) => skillAllQuestions(skill));
+    const answered = questions.filter((question) => itemProgress(question.item_id));
+    const correct = answered.filter((question) => itemProgress(question.item_id)?.correct).length;
+    return { total: questions.length, answered: answered.length, correct, skillCount: gradeSkills.length };
   }
 
   function selectionStats(selection) {
@@ -231,8 +303,71 @@
     return { total: questions.length, answered: answered.length, correct, selectionCount: gradeSelections.length };
   }
 
+  function isFreeLevel(level) {
+    return Number(level) <= freeLevelLimit;
+  }
+
+  function isSignedIn() {
+    return Boolean(accountState.profile?.id);
+  }
+
+  function effectiveEntitlements() {
+    return Array.isArray(accountState.entitlements) ? accountState.entitlements.filter((entry) => entry && entry.active !== false) : [];
+  }
+
+  function entitlementMatchesSelection(entitlement, selection, level) {
+    if (!selection || !entitlement) return false;
+    const levelFrom = Number(entitlement.level_from || premiumLevelStart);
+    const levelTo = Number(entitlement.level_to || 10);
+    if (Number(level) < levelFrom || Number(level) > levelTo) return false;
+    if (entitlement.entitlement_type === "all_access") return true;
+    if (entitlement.entitlement_type === "grade" && Number(entitlement.grade) === Number(selection.grade)) return true;
+    if (entitlement.entitlement_type === "unit" && Number(entitlement.grade) === Number(selection.grade) && Number(entitlement.unit) === Number(selection.unit)) return true;
+    if (entitlement.entitlement_type === "selection" && entitlement.selection_id === selection.selection_id) return true;
+    return false;
+  }
+
+  function canAccessSelectionLevel(selection, level) {
+    if (isFreeLevel(level)) return true;
+    return effectiveEntitlements().some((entitlement) => entitlementMatchesSelection(entitlement, selection, level));
+  }
+
+  function canAccessSkillLevel(level) {
+    if (isFreeLevel(level)) return true;
+    const skill = currentSkillPackage();
+    return effectiveEntitlements().some((entitlement) => {
+      if (entitlement.entitlement_type === "all_access") return true;
+      if (entitlement.entitlement_type === "grade" && Number(entitlement.grade) === Number(state.grade)) return true;
+      if (entitlement.entitlement_type === "skill" && [skill?.skill_id, skill?.skill, skill?.topic].includes(entitlement.skill)) return true;
+      return false;
+    });
+  }
+
   function isLevelUnlocked(level) {
-    return level <= 3 || premiumUnlocked;
+    return canAccessSkillLevel(level);
+  }
+
+  function selectionProductCode(selection) {
+    if (!selection) return "pp_unknown_selection_levels4_10";
+    return `pp_${selection.selection_id}_levels4_10`.replace(/[^a-zA-Z0-9_]+/g, "_").toLowerCase();
+  }
+
+  function selectionPremiumProduct(selection) {
+    return {
+      product_code: selectionProductCode(selection),
+      name: `${selection?.title || "Selection"} - Levels 4-10`,
+      product_type: "selection",
+      grade: selection?.grade,
+      unit: selection?.unit,
+      selection_id: selection?.selection_id,
+      level_from: premiumLevelStart,
+      level_to: 10,
+      price_label: "Price loads from the secure catalog",
+    };
+  }
+
+  function ownsSelection(selection) {
+    return effectiveEntitlements().some((entitlement) => entitlementMatchesSelection(entitlement, selection, premiumLevelStart));
   }
 
   function saveState() {
@@ -241,6 +376,8 @@
     writeJson(selectionProgressKey, selectionProgress);
     writeJson(unlockKey, premiumUnlocked);
     writeJson(submittedSelectionTestKey, submittedSelectionTests);
+    writeJson(accountStateKey, accountState);
+    writeJson(pendingPurchaseKey, pendingPurchase);
   }
 
   function completionPercent() {
@@ -282,6 +419,11 @@
   }
 
   function updateTopControls() {
+    if (accountBtn) {
+      accountBtn.textContent = isSignedIn() ? (accountState.profile.initials || accountState.profile.display_name || "Account") : "Sign In";
+      accountBtn.setAttribute("aria-label", isSignedIn() ? "Open My PassagePath" : "Sign in to PassagePath");
+      accountBtn.title = isSignedIn() ? "Open My PassagePath" : "Sign in to PassagePath";
+    }
     if (resetBtn) {
       resetBtn.textContent = "More";
       resetBtn.setAttribute("aria-label", "Open settings");
@@ -353,12 +495,12 @@
   }
 
   function renderDashboard() {
-    const skillStats = overallStats();
+    const skillStats = gradeSkillStats(state.grade);
     const selectionGradeStatsValue = gradeSelectionStats(state.grade);
-    const usingSkills = state.track === "skills" && state.grade === 3;
+    const usingSkills = state.track === "skills";
     const stats = usingSkills ? skillStats : selectionGradeStatsValue;
-    const currentPercent = usingSkills ? completionPercent() : selectionCompletionPercent(state.grade);
-    const unitLabel = usingSkills ? "levels" : "selections";
+    const currentPercent = usingSkills ? percent(skillStats.answered, skillStats.total) : selectionCompletionPercent(state.grade);
+    const unitLabel = usingSkills ? "skills" : "selections";
     return `
       <section class="dashboard-shell app-home">
         <section class="hero-band app-home-summary">
@@ -373,7 +515,7 @@
               <span>Complete</span>
             </div>
             <div class="hero-stats">
-              <span><strong>${usingSkills ? levels.length : selectionGradeStatsValue.selectionCount}</strong> ${unitLabel}</span>
+              <span><strong>${usingSkills ? skillStats.skillCount : selectionGradeStatsValue.selectionCount}</strong> ${unitLabel}</span>
               <span><strong>${stats.answered}</strong> answered</span>
               <span><strong>${stats.total}</strong> questions</span>
             </div>
@@ -402,7 +544,7 @@
         </nav>
 
         <section class="dashboard-grid app-tab-panel">
-          ${state.track === "skills" ? renderSkillsDashboard(skillStats, completionPercent()) : renderSelectionsDashboard()}
+          ${state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
         </section>
       </section>
     `;
@@ -421,7 +563,12 @@
   }
 
   function renderSkillsDashboard(stats, currentPercent) {
-    if (state.grade !== 3) {
+    const gradeSkills = skillsForGrade(state.grade);
+    const currentSkill = currentSkillPackage();
+    const currentStats = skillStats(currentSkill);
+    const currentSkillPercent = percent(currentStats.answered, currentStats.total);
+
+    if (!gradeSkills.length) {
       return `
         <article class="selection-hero app-feature-card">
           <div class="module-topline">
@@ -429,7 +576,7 @@
             <span class="status-pill soft">Planned</span>
           </div>
           <h3>Grade ${state.grade} Reading Skills</h3>
-          <p>Skill-by-skill practice for this grade will be added after the selection bank grows.</p>
+          <p>Skill-by-skill practice for this grade will be added soon.</p>
           <button class="module-action primary" type="button" data-action="track" data-track="selections">Open Reading Selections</button>
         </article>
         <div class="selection-grid">
@@ -441,38 +588,62 @@
     return `
       <article class="module-card live-module app-feature-card">
         <div class="module-topline">
-          <span class="module-code teal">AP</span>
+          <span class="module-code teal">RS</span>
           <span class="status-pill ready">Ready</span>
         </div>
-        <h3>Author's Purpose</h3>
-        <p>Inform, persuade, entertain, explain, and prove answers with text evidence.</p>
+        <h3>Grade ${state.grade} Reading Skills</h3>
+        <p>${gradeSkills.length} skill paths with original English excerpts, leveled questions, answer keys, and text evidence.</p>
         <div class="module-metrics">
-          <span>${levels.length} levels</span>
-          <span>${stats.total / 2} passages</span>
+          <span>${gradeSkills.length} skills</span>
+          <span>${currentSkill?.level_count || currentSkillLevels().length} levels each</span>
           <span>${stats.total} questions</span>
         </div>
         <div class="progress-track" aria-label="${currentPercent}% complete">
           <span style="width: ${currentPercent}%"></span>
         </div>
-        <button class="module-action primary" type="button" data-action="open-module">Start Practice</button>
+        <button class="module-action primary" type="button" data-action="open-skill" data-skill="${escapeHtml(currentSkill?.skill_id || "")}">Continue Current Skill</button>
       </article>
 
-      <div class="module-stack">
-        ${skillCards.map((card) => renderComingCard(card)).join("")}
+      <div class="selection-grid native-selection-grid">
+        ${gradeSkills.map((skill, index) => renderSkillCard(skill, index)).join("")}
       </div>
 
       <aside class="map-panel app-feature-card">
         <div class="map-title">
-          <span class="module-code green">G3</span>
+          <span class="module-code green">${escapeHtml(currentSkill?.code || "RS")}</span>
           <div>
-            <h3>Reading Skills Map</h3>
-            <p>${stats.answered}/${stats.total} questions answered</p>
+            <h3>${escapeHtml(currentSkill?.skill || "Reading Skills")} Map</h3>
+            <p>${currentStats.answered}/${currentStats.total} questions answered</p>
           </div>
         </div>
+        <div class="progress-track" aria-label="${currentSkillPercent}% complete"><span style="width: ${currentSkillPercent}%"></span></div>
         <div class="level-ribbon">
-          ${levels.map((unit) => renderRibbonLevel(unit.level)).join("")}
+          ${currentSkillLevels().map((unit) => renderRibbonLevel(unit.level)).join("")}
         </div>
       </aside>
+    `;
+  }
+
+  function renderSkillCard(skill, index) {
+    const stats = skillStats(skill);
+    const currentPercent = percent(stats.answered, stats.total);
+    const tones = ["teal", "blue", "amber", "rose", "green"];
+    const status = stats.answered ? "Continue" : "Ready";
+    return `
+      <article class="mini-card clickable skill-app-card" role="button" tabindex="0" data-action="open-skill" data-skill="${escapeHtml(skill.skill_id)}">
+        <span class="module-code ${tones[index % tones.length]}">${escapeHtml(skill.code || "RS")}</span>
+        <div class="selection-card-copy">
+          <p class="unit-week">Grade ${skill.grade} - Reading Skill</p>
+          <h3>${escapeHtml(skill.skill)}</h3>
+          <p>${escapeHtml(skill.description || "Leveled reading skill practice")}</p>
+          <p class="access-line">Levels 1-3 Free - Levels 4-10 Premium</p>
+          <div class="selection-progress-row">
+            <div class="card-progress" aria-label="${currentPercent}% complete"><span style="width: ${currentPercent}%"></span></div>
+            <span>${stats.answered}/${stats.total}</span>
+          </div>
+        </div>
+        <span class="status-pill soft">${status}</span>
+      </article>
     `;
   }
 
@@ -525,6 +696,7 @@
           <p class="unit-week">Unit ${selection.unit} - Week ${selection.week}</p>
           <h3>${escapeHtml(selection.title)}</h3>
           <p>${escapeHtml(selection.genre)} - ${perLevel} questions per level</p>
+          <p class="access-line">Levels 1-3 Free - Levels 4-10 Premium</p>
           <div class="selection-progress-row">
             <div class="card-progress" aria-label="${currentPercent}% complete"><span style="width: ${currentPercent}%"></span></div>
             <span>${stats.answered}/${stats.total}</span>
@@ -638,18 +810,20 @@
 
   function renderSelectionLevelCard(selection, level) {
     const stats = selectionLevelStats(selection, level.level);
+    const locked = !canAccessSelectionLevel(selection, level.level);
     const complete = stats.total && stats.answered === stats.total;
     const current = stats.answered > 0 && !complete;
-    const className = complete ? "complete" : current ? "current" : "available";
-    const score = stats.answered ? `${stats.correct}/${stats.answered} correct` : "Not started";
+    const className = locked ? "locked" : complete ? "complete" : current ? "current" : "available";
+    const score = locked ? "Premium" : stats.answered ? `${stats.correct}/${stats.answered} correct` : isFreeLevel(level.level) ? "Free" : "Open";
+    const action = locked ? "locked-selection-level" : "start-selection-level";
     return `
-      <button class="level-path-card ${className}" type="button" data-action="start-selection-level" data-level="${level.level}">
+      <button class="level-path-card ${className}" type="button" data-action="${action}" data-level="${level.level}">
         <span class="level-number">${level.level}</span>
         <span>
           <strong>${escapeHtml(level.level_name || `Level ${level.level}`)}</strong>
           <small>${escapeHtml(level.difficulty_band || "Practice")} - ${stats.answered}/${stats.total} answered</small>
         </span>
-        <em>${score}</em>
+        <em>${locked ? "Locked" : score}</em>
       </button>
     `;
   }
@@ -785,7 +959,7 @@
   }
 
   function renderLevels() {
-    return levels
+    return currentSkillLevels()
       .map((unit) => {
         const stats = levelStats(unit.level);
         const active = unit.level === state.level ? " active" : "";
@@ -810,6 +984,8 @@
 
   function renderPracticePanel() {
     const { unit, items, index, item } = currentSkillItem();
+    const skill = currentSkillPackage();
+    if (!unit) return '<div class="empty-state">No questions are available for this skill.</div>';
     const stats = levelStats(unit.level);
     if (!isLevelUnlocked(unit.level)) return renderLockedLevel(unit, stats);
     if (!item) return '<div class="empty-state">No questions are available for this level.</div>';
@@ -823,9 +999,9 @@
         <section class="assessment-header">
           <button class="back-button" type="button" data-action="dashboard">Home</button>
           <div>
-            <p class="practice-kicker">Author's Purpose</p>
+            <p class="practice-kicker">${escapeHtml(skill?.skill || "Reading Skill")}</p>
             <h2>Level ${unit.level}</h2>
-            <div class="practice-meta">${unit.level_name || "Author's Purpose Practice"} - Question ${index + 1} of ${items.length}</div>
+            <div class="practice-meta">${unit.level_name || "Reading Skill Practice"} - Question ${index + 1} of ${items.length}</div>
           </div>
           <button class="listen-button mobile-level-button" type="button" data-action="skill-level-sheet">Levels</button>
         </section>
@@ -870,12 +1046,13 @@
   }
 
   function renderLockedLevel(unit, stats) {
+    const skill = currentSkillPackage();
     return `
       <div class="practice-header">
         <div>
-          <p class="practice-kicker">Author's Purpose</p>
+          <p class="practice-kicker">${escapeHtml(skill?.skill || "Reading Skill")}</p>
           <h2>Level ${unit.level}</h2>
-          <div class="practice-meta">${unit.level_name || "Author's Purpose Practice"} - Premium level</div>
+          <div class="practice-meta">${unit.level_name || "Reading Skill Practice"} - Premium level</div>
         </div>
         <button class="listen-button mobile-level-button" type="button" data-action="skill-level-sheet">Levels</button>
       </div>
@@ -883,11 +1060,10 @@
       <div class="locked-panel">
         <div class="lock-mark" aria-hidden="true">L${unit.level}</div>
         <h3>Level ${unit.level} is locked</h3>
-        <p>Unlock Levels 4-10 for this topic with a small topic pass, by watching short ads, or through teacher preview access.</p>
+        <p>Levels 1-3 are free. Levels 4-10 are premium and unlock after a verified PassagePath entitlement.</p>
         <div class="unlock-actions">
-          <button class="nav-button primary" type="button" data-action="preview-unlock">$2 Topic Pass</button>
-          <button class="nav-button" type="button" data-action="preview-unlock">Watch 2 Ads</button>
-          <button class="nav-button" type="button" data-action="preview-unlock">Teacher Preview</button>
+          <button class="nav-button primary" type="button" data-action="account-sheet">Sign In</button>
+          <button class="nav-button" type="button" data-action="dashboard">Back to Home</button>
         </div>
       </div>
     `;
@@ -912,6 +1088,7 @@
           <button class="listen-button" type="button" data-speak="${escapeHtml(question.read_aloud)}">Listen</button>
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
+            ${question.excerpt ? `<p class="question-excerpt">${escapeHtml(question.excerpt)}</p>` : ""}
             <p>${escapeHtml(question.stem)}</p>
           </div>
         </div>
@@ -960,8 +1137,8 @@
   }
 
   function chooseAnswer(itemId, choice) {
-    const question = levels
-      .flatMap((unit) => flatSkillItems(unit).map((entry) => entry.question))
+    const question = skillPackages
+      .flatMap((skill) => skillAllQuestions(skill))
       .find((entry) => entry.item_id === itemId);
     if (!question) return;
 
@@ -1077,6 +1254,14 @@
             <span>Change Grade</span>
             <small>Open the grade picker</small>
           </button>
+          <button class="sheet-option" type="button" data-action="account-sheet">
+            <span>${isSignedIn() ? "My PassagePath" : "Sign In"}</span>
+            <small>${isSignedIn() ? "Library, purchases, and sync" : "Save progress and purchases later"}</small>
+          </button>
+          <button class="sheet-option" type="button" data-action="library-sheet">
+            <span>My Library</span>
+            <small>View owned PassagePath content</small>
+          </button>
           <button class="sheet-option destructive" type="button" data-action="reset-progress">
             <span>Reset Progress</span>
             <small>Clear saved progress on this device</small>
@@ -1097,10 +1282,117 @@
     showBottomSheet({
       title: `Level ${level.level} Locked`,
       body: `
-        <p class="sheet-copy">Levels 4-10 are protected in this prototype. Use preview access to open the full Author's Purpose path.</p>
+        <p class="sheet-copy">Levels 1-3 are free. Levels 4-10 are premium and will unlock through your PassagePath account after verified entitlement.</p>
         <div class="unlock-actions">
-          <button class="nav-button primary" type="button" data-action="preview-unlock">Teacher Preview</button>
+          <button class="nav-button primary" type="button" data-action="account-sheet">Sign In</button>
           <button class="nav-button" type="button" data-layer-close="sheet">Not Now</button>
+        </div>
+      `,
+    });
+  }
+
+  function showAccountSheet() {
+    showBottomSheet({
+      title: isSignedIn() ? "My PassagePath" : "PassagePath Account",
+      body: isSignedIn()
+        ? `
+          <div class="settings-list">
+            <div class="settings-row">
+              <span>Name</span>
+              <strong>${escapeHtml(accountState.profile.display_name || "PassagePath User")}</strong>
+            </div>
+            <div class="settings-row">
+              <span>Email</span>
+              <strong>${escapeHtml(accountState.profile.email || "")}</strong>
+            </div>
+            <button class="sheet-option" type="button" data-action="library-sheet">
+              <span>My Library</span>
+              <small>Purchased selections and bundles</small>
+            </button>
+            <button class="sheet-option" type="button" data-action="sync-account">
+              <span>Sync Account</span>
+              <small>Refresh entitlements and progress</small>
+            </button>
+          </div>
+        `
+        : `
+          <p class="sheet-copy">Create a PassagePath account to save progress and keep purchased content available across devices. Levels 1-3 remain free without an account.</p>
+          <div class="unlock-actions">
+            <button class="nav-button primary" type="button" data-action="auth-setup">Create Free Account</button>
+            <button class="nav-button" type="button" data-action="auth-setup">Sign In</button>
+          </div>
+        `,
+    });
+  }
+
+  function showLibrarySheet() {
+    const owned = accountState.library || [];
+    showBottomSheet({
+      title: "My Library",
+      body: owned.length
+        ? `
+          <div class="sheet-option-list">
+            ${owned.map((product) => `
+              <div class="sheet-option active">
+                <span>${escapeHtml(product.name || product.product_code)}</span>
+                <small>Purchased</small>
+              </div>
+            `).join("")}
+          </div>
+        `
+        : `
+          <p class="sheet-copy">Your purchased PassagePath content will appear here. You can explore every selection and try Levels 1-3 free.</p>
+          <button class="nav-button primary" type="button" data-action="track" data-track="selections">Explore Reading Selections</button>
+        `,
+    });
+  }
+
+  function showAuthSetupSheet() {
+    showBottomSheet({
+      title: "Account Setup Required",
+      body: `
+        <p class="sheet-copy">The app is ready for Supabase Auth, but the secure Supabase project keys and server functions have not been connected in this GitHub Pages version yet. No payment or premium unlock will be trusted from this browser alone.</p>
+        <div class="unlock-actions">
+          <button class="nav-button" type="button" data-layer-close="sheet">Continue Free</button>
+        </div>
+      `,
+    });
+  }
+
+  function showPurchaseSheet(selection, level) {
+    const product = selectionPremiumProduct(selection);
+    pendingPurchase = {
+      product_code: product.product_code,
+      selection_id: selection?.selection_id,
+      level,
+      started_at: new Date().toISOString(),
+    };
+    saveState();
+    showBottomSheet({
+      title: "Unlock Levels 4-10",
+      body: `
+        <p class="sheet-copy"><strong>${escapeHtml(selection?.title || "This selection")}</strong></p>
+        <p class="sheet-copy">Continue with seven advanced assessment levels. Access should be granted only after a secure backend verifies the purchase and creates a PassagePath entitlement.</p>
+        <div class="settings-list">
+          <div class="settings-row"><span>Product</span><strong>${escapeHtml(product.product_code)}</strong></div>
+          <div class="settings-row"><span>Access</span><strong>Levels 4-10</strong></div>
+          <div class="settings-row"><span>Price</span><strong>${escapeHtml(product.price_label)}</strong></div>
+        </div>
+        <div class="unlock-actions">
+          <button class="nav-button primary" type="button" data-action="${isSignedIn() ? "checkout-setup" : "account-sheet"}">Unlock Levels 4-10</button>
+          <button class="nav-button" type="button" data-action="account-sheet">Already purchased? Sign In</button>
+        </div>
+      `,
+    });
+  }
+
+  function showCheckoutSetupSheet() {
+    showBottomSheet({
+      title: "Checkout Setup Required",
+      body: `
+        <p class="sheet-copy">Stripe Checkout must be created by a secure server-side function. The frontend will send only the PassagePath product code, and the backend will verify the authoritative product and price.</p>
+        <div class="unlock-actions">
+          <button class="nav-button" type="button" data-layer-close="sheet">Close</button>
         </div>
       `,
     });
@@ -1338,6 +1630,35 @@
       return;
     }
 
+    if (action === "account-sheet") {
+      closeSheet();
+      showAccountSheet();
+      return;
+    }
+
+    if (action === "library-sheet") {
+      closeSheet();
+      showLibrarySheet();
+      return;
+    }
+
+    if (action === "auth-setup") {
+      closeSheet();
+      showAuthSetupSheet();
+      return;
+    }
+
+    if (action === "checkout-setup") {
+      closeSheet();
+      showCheckoutSetupSheet();
+      return;
+    }
+
+    if (action === "sync-account") {
+      showToast("Account sync is ready for Supabase connection");
+      return;
+    }
+
     if (action === "dashboard") {
       closeModal();
       closeSheet();
@@ -1351,6 +1672,9 @@
 
     if (action === "track") {
       state.track = actionButton.dataset.track === "selections" ? "selections" : "skills";
+      if (state.track === "skills") {
+        state.skillId = (skillsForGrade(state.grade).find((skill) => skill.skill_id === state.skillId) || firstSkillForGrade(state.grade))?.skill_id || state.skillId;
+      }
       state.view = "dashboard";
       saveState();
       stopSpeech(false);
@@ -1364,6 +1688,7 @@
       state.grade = grade;
       state.view = "dashboard";
       state.track = grade === 3 ? "skills" : "selections";
+      state.skillId = firstSkillForGrade(grade)?.skill_id || state.skillId;
       state.selectionId = selections.find((selection) => selection.grade === grade)?.selection_id || defaultSelectionId;
       state.selectionMode = "level";
       state.selectionLevel = 1;
@@ -1379,6 +1704,22 @@
     if (action === "open-module") {
       state.view = "practice";
       state.track = "skills";
+      state.skillId = firstSkillForGrade(state.grade)?.skill_id || state.skillId;
+      state.level = 1;
+      state.passage = 0;
+      state.skillQuestionIndex = 0;
+      saveState();
+      stopSpeech(false);
+      render({ direction: "push" });
+      return;
+    }
+
+    if (action === "open-skill") {
+      const requestedSkill = skillsForGrade(state.grade).find((skill) => skill.skill_id === actionButton.dataset.skill) || firstSkillForGrade(state.grade);
+      if (!requestedSkill) return;
+      state.view = "practice";
+      state.track = "skills";
+      state.skillId = requestedSkill.skill_id;
       state.level = 1;
       state.passage = 0;
       state.skillQuestionIndex = 0;
@@ -1395,7 +1736,7 @@
 
     if (action === "level") {
       const level = Number(actionButton.dataset.level);
-      const unit = levels.find((entry) => entry.level === level);
+      const unit = currentSkillLevels().find((entry) => entry.level === level);
       if (!unit) return;
       if (!isLevelUnlocked(level)) {
         showLockedLevelSheet(unit);
@@ -1414,11 +1755,8 @@
     }
 
     if (action === "preview-unlock") {
-      premiumUnlocked = true;
       closeSheet();
-      saveState();
-      showToast("Levels unlocked");
-      render({ direction: "fade" });
+      showAccountSheet();
       return;
     }
 
@@ -1492,6 +1830,10 @@
     if (action === "start-selection-level") {
       const selection = currentSelection();
       const level = Math.min(10, Math.max(1, Number(actionButton.dataset.level) || 1));
+      if (!canAccessSelectionLevel(selection, level)) {
+        showPurchaseSheet(selection, level);
+        return;
+      }
       const questions = (selection?.assessment_levels || []).find((entry) => entry.level === level)?.questions || [];
       state.selectionMode = "level";
       state.selectionLevel = level;
@@ -1502,6 +1844,13 @@
       saveState();
       stopSpeech(false);
       render({ direction: "push" });
+      return;
+    }
+
+    if (action === "locked-selection-level") {
+      const selection = currentSelection();
+      const level = Math.min(10, Math.max(1, Number(actionButton.dataset.level) || 1));
+      showPurchaseSheet(selection, level);
       return;
     }
 
