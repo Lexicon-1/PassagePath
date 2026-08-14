@@ -10,7 +10,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="assets/icons/icon-192.png">
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
-    <link rel="stylesheet" href="styles.css?v=native1">
+    <link rel="stylesheet" href="styles.css?v=step2a">
   </head>
   <body>
     <div class="app-shell">
@@ -26,6 +26,7 @@
           <button class="icon-button" id="stopAudioBtn" type="button" title="Stop reading" aria-label="Stop reading">
             <span class="stop-glyph" aria-hidden="true"></span>
           </button>
+          <button class="text-button account-button" id="accountBtn" type="button" data-action="account-sheet">Sign In</button>
           <button class="text-button" id="resetBtn" type="button">More</button>
         </div>
       </header>
@@ -34,6 +35,7 @@
     </div>
 
     <script src="data/content.js?v=passagepath"></script>
+    <script src="data/reading-skills.js?v=skills2"></script>
     <script src="data/selections.js?v=unit1"></script>
     <script src="data/g4-u1-w2-rare-treasure-fix.js?v=g4rare2"></script>
     <script src="data/unit2-selections.js?v=unit2"></script>
@@ -46,8 +48,8 @@
     <script src="data/grade5-unit4-selections.js?v=g5u4"></script>
     <script src="data/grade5-unit5-selections.js?v=g5u5"></script>
     <script src="data/selection-unit-labels.js?v=unit-labels"></script>
-    <script src="data/grade5-unlock.js?v=g5unlock3"></script>
-    <script src="app.js?v=native1"></script>
+    <script src="data/question-quality-fixes.js?v=quality2"></script>
+    <script src="app.js?v=skills2"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("sw.js").catch(() => {});
