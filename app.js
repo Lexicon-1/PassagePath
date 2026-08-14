@@ -16,6 +16,19 @@
   const premiumLevelStart = 4;
   const liveGrades = [3, 4, 5];
   const defaultGrade = 4;
+  const commercialConfig = window.PASSAGEPATH_COMMERCIAL_CONFIG || {
+    APP_NAME: "PassagePath",
+    SUPPORT_EMAIL: "",
+    LEGAL_BUSINESS_NAME: "",
+    BUSINESS_COUNTRY: "Saudi Arabia",
+    PAYMENT_PROVIDER: "",
+    APP_VERSION: "Commercial review build",
+    LAST_UPDATED: "August 14, 2026",
+  };
+  const infoPages = window.PASSAGEPATH_INFO_PAGES || {};
+  const infoPageOrder = ["about", "premium", "privacy", "terms", "refunds", "contact"].filter((slug) => infoPages[slug]);
+  const defaultInfoPage = infoPageOrder[0] || "about";
+  const requestedInfoPage = getRequestedInfoPage();
 
   const appRoot = document.getElementById("appRoot");
   const resetBtn = document.getElementById("resetBtn");
@@ -45,10 +58,17 @@
     selectionLevel: 1,
     selectionStage: "detail",
     selectionQuestionIndex: 0,
+    infoPage: defaultInfoPage,
+    infoReturn: null,
   };
 
   const restoredState = readJson(stateKey, readJson(legacyStateKey, defaultState));
   let state = normalizeState(restoredState);
+  if (requestedInfoPage) {
+    state.infoReturn = sanitizeInfoReturn(state);
+    state.view = "info";
+    state.infoPage = requestedInfoPage;
+  }
   let progress = readJson(progressKey, {});
   let selectionProgress = readJson(selectionProgressKey, {});
   let premiumUnlocked = readJson(unlockKey, false);
@@ -111,13 +131,14 @@
     const requestedSelection = selections.find((selection) => selection.selection_id === value?.selectionId && selection.grade === grade);
     const gradeSkill = skillsForGrade(grade).find((skill) => skill.skill_id === value?.skillId) || firstSkillForGrade(grade);
     const requestedView = value?.view;
+    const requestedInfoPage = infoPageOrder.includes(value?.infoPage) ? value.infoPage : defaultInfoPage;
     return {
       ...defaultState,
       ...value,
       grade,
       track: value?.track === "skills" ? "skills" : "selections",
       skillId: gradeSkill?.skill_id || defaultSkillId,
-      view: requestedView === "practice" || requestedView === "selection" ? requestedView : "dashboard",
+      view: requestedView === "practice" || requestedView === "selection" || requestedView === "info" ? requestedView : "dashboard",
       level: Math.min(10, Math.max(1, Number(value?.level) || 1)),
       passage: Math.max(0, Number(value?.passage) || 0),
       skillQuestionIndex: Math.max(0, Number(value?.skillQuestionIndex) || 0),
@@ -126,7 +147,19 @@
       selectionLevel: Math.min(10, Math.max(1, Number(value?.selectionLevel) || 1)),
       selectionStage: value?.selectionStage === "assessment" ? "assessment" : "detail",
       selectionQuestionIndex: Math.max(0, Number(value?.selectionQuestionIndex) || 0),
+      infoPage: requestedInfoPage,
+      infoReturn: sanitizeInfoReturn(value?.infoReturn),
     };
+  }
+
+  function sanitizeInfoReturn(value) {
+    if (!value || typeof value !== "object") return null;
+    const clean = { ...value };
+    clean.view = clean.view === "practice" || clean.view === "selection" ? clean.view : "dashboard";
+    clean.infoPage = defaultInfoPage;
+    clean.infoReturn = null;
+    clean.scrollY = Math.max(0, Number(value.scrollY) || 0);
+    return clean;
   }
 
   function readJson(key, fallback) {
@@ -140,6 +173,67 @@
 
   function writeJson(key, value) {
     localStorage.setItem(key, JSON.stringify(value));
+  }
+
+  function getRequestedInfoPage() {
+    try {
+      const page = new URLSearchParams(window.location.search).get("page");
+      return infoPageOrder.includes(page) ? page : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function setInfoRoute(page, replace = false) {
+    if (!page || !infoPageOrder.includes(page) || !window.history?.pushState) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("page", page);
+    window.history[replace ? "replaceState" : "pushState"]({ page }, "", url);
+  }
+
+  function clearInfoRoute(replace = true) {
+    if (!window.history?.pushState) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("page")) return;
+    url.searchParams.delete("page");
+    window.history[replace ? "replaceState" : "pushState"]({}, "", url);
+  }
+
+  function openInfoPage(page, options = {}) {
+    if (!infoPageOrder.includes(page)) return;
+    closeSheet();
+    closeModal();
+    if (state.view !== "info") state.infoReturn = sanitizeInfoReturn({ ...state, scrollY: window.scrollY || 0 });
+    state.view = "info";
+    state.infoPage = page;
+    saveState();
+    stopSpeech(false);
+    setInfoRoute(page, Boolean(options.replaceRoute));
+    render({ direction: options.direction || "push" });
+  }
+
+  function backFromInfoPage(options = {}) {
+    closeSheet();
+    closeModal();
+    const returnState = sanitizeInfoReturn(state.infoReturn) || {
+      ...defaultState,
+      grade: state.grade,
+      track: state.track,
+      skillId: state.skillId,
+      selectionId: state.selectionId,
+      selectionMode: state.selectionMode,
+      selectionLevel: state.selectionLevel,
+      selectionStage: state.selectionStage,
+      selectionQuestionIndex: state.selectionQuestionIndex,
+    };
+    state = normalizeState(returnState);
+    state.infoReturn = null;
+    const scrollY = Math.max(0, Number(returnState.scrollY) || 0);
+    saveState();
+    if (options.clearRoute !== false) clearInfoRoute(true);
+    stopSpeech(false);
+    render({ direction: options.direction || "pop" });
+    requestAnimationFrame(() => window.scrollTo(0, scrollY));
   }
 
   function normalizeAccountState(value) {
@@ -469,13 +563,15 @@
   }
 
   function render(options = {}) {
-    const screenName = state.view === "practice" ? "practice" : state.view === "selection" ? "selection" : "home";
+    const screenName = state.view === "practice" ? "practice" : state.view === "selection" ? "selection" : state.view === "info" ? "info" : "home";
     const direction = options.direction || (lastScreenName && lastScreenName !== screenName ? "push" : "fade");
     const screenHtml = screenName === "practice"
       ? renderPracticeShell()
       : screenName === "selection"
         ? renderSelectionShell()
-        : renderDashboard();
+        : screenName === "info"
+          ? renderInfoScreen()
+          : renderDashboard();
 
     appRoot.innerHTML = `
       <div class="screen-container" data-screen-container>
@@ -546,6 +642,8 @@
         <section class="dashboard-grid app-tab-panel">
           ${state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
         </section>
+
+        ${renderSecondaryFooter()}
       </section>
     `;
   }
@@ -718,6 +816,47 @@
         </div>
         <span class="status-pill soft">${escapeHtml(card.status)}</span>
       </article>
+    `;
+  }
+
+  function renderInfoLinks(className = "") {
+    return infoPageOrder.map((slug) => {
+      const page = infoPages[slug];
+      const active = state.infoPage === slug ? " active" : "";
+      return `<button class="${className}${active}" type="button" data-action="info-page" data-page="${slug}">${escapeHtml(page.title)}</button>`;
+    }).join("");
+  }
+
+  function renderSecondaryFooter() {
+    if (!infoPageOrder.length) return "";
+    const compactPages = ["about", "privacy", "terms", "refunds", "contact"].filter((slug) => infoPages[slug]);
+    return `
+      <footer class="legal-mini-footer" aria-label="PassagePath information">
+        ${compactPages.map((slug) => `<button type="button" data-action="info-page" data-page="${slug}">${escapeHtml(infoPages[slug].title.replace(" Policy", "").replace(" & Conditions", ""))}</button>`).join("")}
+      </footer>
+    `;
+  }
+
+  function renderInfoScreen() {
+    const page = infoPages[state.infoPage] || infoPages[defaultInfoPage];
+    if (!page) return '<div class="empty-state">Information pages are not available.</div>';
+    return `
+      <section class="info-screen">
+        <header class="info-header">
+          <button class="back-button" type="button" data-action="info-back">Back</button>
+          <div>
+            <span class="kicker">${escapeHtml(page.kicker || commercialConfig.APP_NAME || "PassagePath")}</span>
+            <h2>${escapeHtml(page.title)}</h2>
+            ${page.summary ? `<p>${escapeHtml(page.summary)}</p>` : ""}
+          </div>
+        </header>
+        <article class="info-document">
+          ${page.body || ""}
+        </article>
+        <nav class="info-page-nav" aria-label="Information pages">
+          ${renderInfoLinks("info-page-link")}
+        </nav>
+      </section>
     `;
   }
 
@@ -1239,7 +1378,7 @@
   function showSettingsSheet() {
     const stats = state.track === "skills" ? overallStats() : gradeSelectionStats(state.grade);
     showBottomSheet({
-      title: "Settings",
+      title: commercialConfig.APP_NAME || "PassagePath",
       body: `
         <div class="settings-list">
           <div class="settings-row">
@@ -1250,6 +1389,36 @@
             <span>Saved progress</span>
             <strong>${stats.answered} answered</strong>
           </div>
+
+          <div class="settings-section-title">Support</div>
+          <button class="sheet-option" type="button" data-action="info-page" data-page="about">
+            <span>About PassagePath</span>
+            <small>What the app is and how it works</small>
+          </button>
+          <button class="sheet-option" type="button" data-action="info-page" data-page="premium">
+            <span>Premium Access</span>
+            <small>Free levels, premium levels, and purchase model</small>
+          </button>
+          <button class="sheet-option" type="button" data-action="info-page" data-page="contact">
+            <span>Contact & Support</span>
+            <small>Help with accounts, purchases, and privacy requests</small>
+          </button>
+
+          <div class="settings-section-title">Legal</div>
+          <button class="sheet-option" type="button" data-action="info-page" data-page="privacy">
+            <span>Privacy Policy</span>
+            <small>How information may be collected and used</small>
+          </button>
+          <button class="sheet-option" type="button" data-action="info-page" data-page="terms">
+            <span>Terms & Conditions</span>
+            <small>Rules for using PassagePath content</small>
+          </button>
+          <button class="sheet-option" type="button" data-action="info-page" data-page="refunds">
+            <span>Refund Policy</span>
+            <small>Digital purchase refund information</small>
+          </button>
+
+          <div class="settings-section-title">App</div>
           <button class="sheet-option" type="button" data-action="grade-sheet">
             <span>Change Grade</span>
             <small>Open the grade picker</small>
@@ -1262,10 +1431,18 @@
             <span>My Library</span>
             <small>View owned PassagePath content</small>
           </button>
-          <button class="sheet-option destructive" type="button" data-action="reset-progress">
-            <span>Reset Progress</span>
-            <small>Clear saved progress on this device</small>
-          </button>
+          <div class="app-version-card">
+            <span>Version</span>
+            <strong>${escapeHtml(commercialConfig.APP_VERSION || "Commercial review build")}</strong>
+            <small>Business country: ${escapeHtml(commercialConfig.BUSINESS_COUNTRY || "Not configured")}</small>
+          </div>
+
+          <div class="danger-zone">
+            <button class="sheet-option destructive" type="button" data-action="reset-progress">
+              <span>Reset Progress</span>
+              <small>Clear saved progress on this device</small>
+            </button>
+          </div>
         </div>
       `,
     });
@@ -1361,6 +1538,7 @@
 
   function showPurchaseSheet(selection, level) {
     const product = selectionPremiumProduct(selection);
+    const paymentProviderLabel = commercialConfig.PAYMENT_PROVIDER || "Not connected yet";
     pendingPurchase = {
       product_code: product.product_code,
       selection_id: selection?.selection_id,
@@ -1372,15 +1550,20 @@
       title: "Unlock Levels 4-10",
       body: `
         <p class="sheet-copy"><strong>${escapeHtml(selection?.title || "This selection")}</strong></p>
-        <p class="sheet-copy">Continue with seven advanced assessment levels. Access should be granted only after a secure backend verifies the purchase and creates a PassagePath entitlement.</p>
+        <p class="sheet-copy">Levels 1-3 are free. Levels 4-10 are premium and require verified account entitlement before access is granted.</p>
         <div class="settings-list">
-          <div class="settings-row"><span>Product</span><strong>${escapeHtml(product.product_code)}</strong></div>
-          <div class="settings-row"><span>Access</span><strong>Levels 4-10</strong></div>
-          <div class="settings-row"><span>Price</span><strong>${escapeHtml(product.price_label)}</strong></div>
+          <div class="settings-row"><span>Product name</span><strong>${escapeHtml(product.name)}</strong></div>
+          <div class="settings-row"><span>Included content</span><strong>Levels 4-10</strong></div>
+          <div class="settings-row"><span>Total price</span><strong>${escapeHtml(product.price_label)}</strong></div>
+          <div class="settings-row"><span>Currency</span><strong>Displayed before purchase</strong></div>
+          <div class="settings-row"><span>Purchase type</span><strong>One-time purchase</strong></div>
+          <div class="settings-row"><span>Payment provider</span><strong>${escapeHtml(paymentProviderLabel)}</strong></div>
         </div>
+        <p class="consent-note">Before real checkout, PassagePath will show the product name, included content, total price, currency, and one-time or recurring nature. By continuing later, you will agree to the <button class="inline-link" type="button" data-action="info-page" data-page="terms">Terms & Conditions</button> and acknowledge the <button class="inline-link" type="button" data-action="info-page" data-page="refunds">Refund Policy</button>.</p>
         <div class="unlock-actions">
-          <button class="nav-button primary" type="button" data-action="${isSignedIn() ? "checkout-setup" : "account-sheet"}">Unlock Levels 4-10</button>
-          <button class="nav-button" type="button" data-action="account-sheet">Already purchased? Sign In</button>
+          <button class="nav-button primary" type="button" data-action="account-sheet">${isSignedIn() ? "Open My PassagePath" : "Sign In to Restore Access"}</button>
+          <button class="nav-button" type="button" data-action="checkout-setup">Payment Setup Status</button>
+          <button class="nav-button" type="button" data-action="info-page" data-page="premium">Premium Access Details</button>
         </div>
       `,
     });
@@ -1388,9 +1571,11 @@
 
   function showCheckoutSetupSheet() {
     showBottomSheet({
-      title: "Checkout Setup Required",
+      title: "Payment Setup Status",
       body: `
-        <p class="sheet-copy">Stripe Checkout must be created by a secure server-side function. The frontend will send only the PassagePath product code, and the backend will verify the authoritative product and price.</p>
+        <p class="sheet-copy">A secure payment provider is not connected in this public app version yet. PassagePath will not unlock premium content until a backend verifies the purchase and creates a trusted entitlement.</p>
+        <p class="sheet-copy">Real checkout must show the product name, included content, total price, currency, and whether the purchase is one-time or recurring before payment.</p>
+        <p class="consent-note">Checkout will include links to the <button class="inline-link" type="button" data-action="info-page" data-page="terms">Terms & Conditions</button> and <button class="inline-link" type="button" data-action="info-page" data-page="refunds">Refund Policy</button>.</p>
         <div class="unlock-actions">
           <button class="nav-button" type="button" data-layer-close="sheet">Close</button>
         </div>
@@ -1621,6 +1806,16 @@
 
     if (action === "settings-sheet") {
       showSettingsSheet();
+      return;
+    }
+
+    if (action === "info-page") {
+      openInfoPage(actionButton.dataset.page);
+      return;
+    }
+
+    if (action === "info-back") {
+      backFromInfoPage();
       return;
     }
 
@@ -2005,6 +2200,17 @@
   if (stopAudioBtn) {
     stopAudioBtn.addEventListener("click", () => stopSpeech(true));
   }
+
+  window.addEventListener("popstate", () => {
+    const routePage = getRequestedInfoPage();
+    if (routePage) {
+      openInfoPage(routePage, { replaceRoute: true, direction: "fade" });
+      return;
+    }
+    if (state.view === "info") {
+      backFromInfoPage({ clearRoute: false, direction: "pop" });
+    }
+  });
 
   updateTopControls();
   render();
