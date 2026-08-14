@@ -1,9 +1,9 @@
-const CACHE_NAME = "passage-path-v22";
+const CACHE_NAME = "passage-path-v23";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=step2a",
-  "./app.js?v=skills2",
+  "./styles.css?v=legal1",
+  "./app.js?v=legal1",
   "./data/content.js?v=passagepath",
   "./data/reading-skills.js?v=skills2",
   "./data/selections.js?v=unit1",
@@ -18,6 +18,7 @@ const APP_SHELL = [
   "./data/grade5-unit4-selections.js?v=g5u4",
   "./data/grade5-unit5-selections.js?v=g5u5",
   "./data/selection-unit-labels.js?v=unit-labels",
+  "./data/commercial-pages.js?v=legal1",
   "./data/question-quality-fixes.js?v=quality2",
   "./manifest.webmanifest",
   "./assets/icons/icon-192.png",
