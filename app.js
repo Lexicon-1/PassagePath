@@ -628,7 +628,7 @@
         <section class="grade-band app-picker-band" aria-label="Grade">
           <div>
             <div class="section-label">Current Grade</div>
-            <button class="grade-chip" type="button" data-action="grade-sheet">Grade ${state.grade}<span aria-hidden="true"></span></button>
+            <button class="grade-chip grade-${state.grade}" type="button" data-action="grade-sheet">Grade ${state.grade}<span aria-hidden="true"></span></button>
           </div>
           <div class="grade-list" role="group" aria-label="Choose grade">
             ${[1, 2, 3, 4, 5].map((grade) => renderGradeButton(grade)).join("")}
@@ -660,7 +660,7 @@
     const disabled = liveGrades.includes(grade) ? "" : " disabled";
     const label = grade === 3 ? "Skills" : liveGrades.includes(grade) ? "Live" : "Soon";
     return `
-      <button class="grade-button${active}" type="button" data-action="grade" data-grade="${grade}"${disabled}>
+      <button class="grade-button grade-${grade}${active}" type="button" data-action="grade" data-grade="${grade}"${disabled}>
         <strong>G${grade}</strong>
         <span>${label}</span>
       </button>
@@ -1371,7 +1371,7 @@
             const available = liveGrades.includes(grade);
             const status = available ? (grade === 3 ? "Reading Skills available" : "Reading Selections available") : "Coming soon";
             return `
-              <button class="sheet-option ${grade === state.grade ? "active" : ""}" type="button" data-action="grade" data-grade="${grade}" ${available ? "" : "disabled"}>
+              <button class="sheet-option grade-option grade-${grade} ${grade === state.grade ? "active" : ""}" type="button" data-action="grade" data-grade="${grade}" ${available ? "" : "disabled"}>
                 <span>Grade ${grade}</span>
                 <small>${status}</small>
               </button>

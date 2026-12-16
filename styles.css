@@ -3050,3 +3050,59 @@ summary:focus-visible {
     text-align: left;
   }
 }
+
+/* Grade colours: each grade tab has its own colour identity. */
+.grade-1 { --grade-color: #db2777; --grade-soft: #fdf2f8; --grade-border: #f9a8d4; }
+.grade-2 { --grade-color: #d97706; --grade-soft: #fffbeb; --grade-border: #fcd34d; }
+.grade-3 { --grade-color: #0f766e; --grade-soft: #ecfdf5; --grade-border: #6ee7b7; }
+.grade-4 { --grade-color: #2563eb; --grade-soft: #eff6ff; --grade-border: #93c5fd; }
+.grade-5 { --grade-color: #7c3aed; --grade-soft: #f5f3ff; --grade-border: #c4b5fd; }
+
+.grade-button {
+  border: 1px solid var(--grade-border, var(--line));
+  background: var(--grade-soft, #f8fafc);
+  color: var(--grade-color, var(--ink));
+}
+
+.grade-button span {
+  color: var(--grade-color, var(--muted));
+  opacity: 0.85;
+}
+
+.grade-button.active {
+  border-color: var(--grade-color, var(--teal));
+  background: var(--grade-color, var(--teal));
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(23, 33, 43, 0.16);
+}
+
+.grade-button.active span {
+  color: #ffffff;
+  opacity: 0.92;
+}
+
+.grade-button:disabled {
+  opacity: 0.55;
+}
+
+.grade-chip {
+  border: 1px solid var(--grade-border, var(--border));
+  background: var(--grade-soft, var(--surface));
+  color: var(--grade-color, var(--ink));
+}
+
+.sheet-option.grade-option {
+  border-left: 6px solid var(--grade-color, var(--border));
+  background: var(--grade-soft, var(--surface));
+}
+
+.sheet-option.grade-option.active {
+  border-color: var(--grade-color, var(--teal));
+  background: var(--grade-color, var(--teal));
+  color: #ffffff;
+}
+
+.sheet-option.grade-option.active small {
+  color: #ffffff;
+  opacity: 0.92;
+}
