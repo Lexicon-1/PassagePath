@@ -636,11 +636,11 @@
         </section>
 
         <nav class="track-tabs app-segmented" aria-label="Reading assessment tracks">
-          <button class="track-tab ${state.track === "skills" ? "active" : ""}" type="button" data-action="track" data-track="skills">
+          <button class="track-tab skills ${state.track === "skills" ? "active" : ""}" type="button" data-action="track" data-track="skills">
             <span class="tab-mark skills-mark" aria-hidden="true">RS</span>
             <span>Reading Skills</span>
           </button>
-          <button class="track-tab ${state.track === "selections" ? "active" : ""}" type="button" data-action="track" data-track="selections">
+          <button class="track-tab selections ${state.track === "selections" ? "active" : ""}" type="button" data-action="track" data-track="selections">
             <span class="tab-mark selections-mark" aria-hidden="true">SL</span>
             <span>Reading Selections</span>
           </button>
