@@ -3589,3 +3589,104 @@ summary:focus-visible {
     0 4px 0 rgba(100, 116, 139, 0.45),
     0 9px 16px rgba(23, 33, 43, 0.12);
 }
+
+/* Final 3D sweep: Listen buttons, fact boxes, number tiles, panels. */
+.listen-button {
+  border: 1.5px solid #5eead4;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #f0fdfa, #ccfbf1);
+  color: #0f766e;
+  font-weight: 900;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.06),
+    0 4px 0 rgba(15, 118, 110, 0.55),
+    0 10px 18px rgba(15, 118, 110, 0.2);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.listen-button:hover { transform: translateY(-2px); }
+.listen-button:active {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 1px 0 rgba(15, 118, 110, 0.55),
+    0 5px 10px rgba(15, 118, 110, 0.16);
+}
+
+.selection-facts div {
+  border: 1px solid rgba(99, 102, 241, 0.22);
+  border-radius: 14px;
+  background: linear-gradient(160deg, #ffffff, #eef2ff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.05),
+    0 4px 0 rgba(79, 70, 229, 0.35),
+    0 11px 20px rgba(79, 70, 229, 0.14);
+}
+
+.level-number {
+  border-radius: 12px;
+  background: linear-gradient(145deg, #f8fafc, #e2e8f0);
+  color: #334155;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.08),
+    0 4px 0 rgba(100, 116, 139, 0.5),
+    0 9px 16px rgba(23, 33, 43, 0.14);
+}
+.level-card.active .level-number,
+.level-path-card:not(.locked) .level-number {
+  background: linear-gradient(145deg, #14b8a6, #0f766e);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.16),
+    0 4px 0 #0b5a53,
+    0 10px 18px rgba(15, 118, 110, 0.32);
+}
+.level-card.locked .level-number,
+.level-path-card.locked .level-number {
+  background: linear-gradient(145deg, #f1f5f9, #cbd5e1);
+  color: #64748b;
+}
+
+.detail-progress-panel,
+.selection-text-card,
+.standardized-card,
+.level-path-card,
+.publisher-note {
+  border-radius: 18px;
+  background: linear-gradient(160deg, #ffffff, #f2f7f6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.05),
+    0 6px 0 rgba(15, 118, 110, 0.28),
+    0 18px 34px rgba(23, 33, 43, 0.14);
+}
+.publisher-note {
+  background: linear-gradient(160deg, #fffbeb, #fef3c7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.05),
+    0 5px 0 rgba(217, 119, 6, 0.4),
+    0 14px 24px rgba(217, 119, 6, 0.16);
+}
+
+.progress-track,
+.card-progress,
+.question-progress {
+  border: 1px solid rgba(23, 33, 43, 0.1);
+  background: linear-gradient(180deg, #cbd5e1, #e2e8f0);
+  box-shadow:
+    inset 0 2px 5px rgba(23, 33, 43, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.8),
+    0 2px 0 rgba(255, 255, 255, 0.7);
+}
+.progress-track span,
+.card-progress span,
+.question-progress span {
+  background: linear-gradient(180deg, #5eead4, #14b8a6 55%, #0f766e);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.18);
+}
