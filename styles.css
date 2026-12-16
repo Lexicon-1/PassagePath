@@ -3052,57 +3052,66 @@ summary:focus-visible {
 }
 
 /* Grade colours: each grade tab has its own colour identity. */
-.grade-1 { --grade-color: #db2777; --grade-soft: #fdf2f8; --grade-border: #f9a8d4; }
-.grade-2 { --grade-color: #d97706; --grade-soft: #fffbeb; --grade-border: #fcd34d; }
-.grade-3 { --grade-color: #0f766e; --grade-soft: #ecfdf5; --grade-border: #6ee7b7; }
-.grade-4 { --grade-color: #2563eb; --grade-soft: #eff6ff; --grade-border: #93c5fd; }
-.grade-5 { --grade-color: #7c3aed; --grade-soft: #f5f3ff; --grade-border: #c4b5fd; }
+/* A harmonious spectrum: evenly spaced hues, matched saturation,
+   the same gradient direction and shadow on every grade. */
+.grade-1 { --grade-color: #e11d63; --grade-color-2: #fb7185; --grade-soft: #fff1f5; --grade-soft-2: #ffe0ea; --grade-border: #fda4c0; --grade-shadow: rgba(225, 29, 99, 0.35); }
+.grade-2 { --grade-color: #ea6a0a; --grade-color-2: #f59e0b; --grade-soft: #fff7e8; --grade-soft-2: #ffe9c4; --grade-border: #fbbf24; --grade-shadow: rgba(234, 106, 10, 0.35); }
+.grade-3 { --grade-color: #059669; --grade-color-2: #14b8a6; --grade-soft: #e9fbf3; --grade-soft-2: #c9f5e3; --grade-border: #34d399; --grade-shadow: rgba(5, 150, 105, 0.35); }
+.grade-4 { --grade-color: #0284c7; --grade-color-2: #38bdf8; --grade-soft: #eaf6fe; --grade-soft-2: #cdeffd; --grade-border: #38bdf8; --grade-shadow: rgba(2, 132, 199, 0.35); }
+.grade-5 { --grade-color: #7c3aed; --grade-color-2: #c026d3; --grade-soft: #f6efff; --grade-soft-2: #e9dcff; --grade-border: #a78bfa; --grade-shadow: rgba(124, 58, 237, 0.35); }
 
 .grade-button {
-  border: 1px solid var(--grade-border, var(--line));
-  background: var(--grade-soft, #f8fafc);
+  border: 1.5px solid var(--grade-border, var(--line));
+  background: linear-gradient(135deg, var(--grade-soft, #f8fafc), var(--grade-soft-2, #eef2f7));
   color: var(--grade-color, var(--ink));
+}
+
+.grade-button:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px var(--grade-shadow, rgba(23, 33, 43, 0.12));
 }
 
 .grade-button span {
   color: var(--grade-color, var(--muted));
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .grade-button.active {
-  border-color: var(--grade-color, var(--teal));
-  background: var(--grade-color, var(--teal));
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--grade-color, var(--teal)), var(--grade-color-2, var(--teal)));
   color: #ffffff;
-  box-shadow: 0 8px 20px rgba(23, 33, 43, 0.16);
+  box-shadow: 0 10px 22px var(--grade-shadow, rgba(23, 33, 43, 0.18));
 }
 
 .grade-button.active span {
   color: #ffffff;
-  opacity: 0.92;
+  opacity: 0.95;
 }
 
 .grade-button:disabled {
   opacity: 0.55;
+  filter: saturate(0.75);
 }
 
 .grade-chip {
-  border: 1px solid var(--grade-border, var(--border));
-  background: var(--grade-soft, var(--surface));
+  border: 1.5px solid var(--grade-border, var(--border));
+  background: linear-gradient(135deg, var(--grade-soft, var(--surface)), var(--grade-soft-2, var(--surface)));
   color: var(--grade-color, var(--ink));
 }
 
 .sheet-option.grade-option {
   border-left: 6px solid var(--grade-color, var(--border));
-  background: var(--grade-soft, var(--surface));
+  background: linear-gradient(135deg, var(--grade-soft, var(--surface)), var(--grade-soft-2, var(--surface)));
 }
 
 .sheet-option.grade-option.active {
-  border-color: var(--grade-color, var(--teal));
-  background: var(--grade-color, var(--teal));
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--grade-color, var(--teal)), var(--grade-color-2, var(--teal)));
   color: #ffffff;
+  box-shadow: 0 10px 22px var(--grade-shadow, rgba(23, 33, 43, 0.18));
 }
 
 .sheet-option.grade-option.active small {
   color: #ffffff;
-  opacity: 0.92;
+  opacity: 0.95;
 }
