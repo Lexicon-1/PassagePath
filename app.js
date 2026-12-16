@@ -1246,6 +1246,7 @@
 
   function renderChoiceButtons(question, saved, action, reveal) {
     return Object.entries(question.choices || {})
+      .sort(([a], [b]) => a.localeCompare(b))
       .map(([letter, text]) => {
         const selected = saved?.selected === letter;
         const correct = question.correct_choice === letter;
