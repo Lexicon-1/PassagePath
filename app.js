@@ -257,7 +257,14 @@
   }
 
   function percent(answered, total) {
-    return total ? Math.round((answered / total) * 100) : 0;
+    if (!total || !answered) return 0;
+    if (answered >= total) return 100;
+    // Never show 0% once a student has started, or 100% before they finish.
+    return clamp(Math.round((answered / total) * 100), 1, 99);
+  }
+
+  function formatNumber(value) {
+    return Number(value || 0).toLocaleString("en-US");
   }
 
   function clamp(value, min, max) {
@@ -613,7 +620,7 @@
             <div class="hero-stats">
               <span><strong>${usingSkills ? skillStats.skillCount : selectionGradeStatsValue.selectionCount}</strong> ${unitLabel}</span>
               <span><strong>${stats.answered}</strong> answered</span>
-              <span><strong>${stats.total}</strong> questions</span>
+              <span><strong>${formatNumber(stats.total)}</strong> questions</span>
             </div>
           </div>
         </section>
@@ -694,7 +701,7 @@
         <div class="module-metrics">
           <span>${gradeSkills.length} skills</span>
           <span>${currentSkill?.level_count || currentSkillLevels().length} levels each</span>
-          <span>${stats.total} questions</span>
+          <span>${formatNumber(stats.total)} questions</span>
         </div>
         <div class="progress-track" aria-label="${currentPercent}% complete">
           <span style="width: ${currentPercent}%"></span>
@@ -760,7 +767,7 @@
         ${selection ? `
           <div class="module-metrics">
             <span>${gradeSelections.length} selections</span>
-            <span>${stats.total} questions</span>
+            <span>${formatNumber(stats.total)} questions</span>
             <span>${stats.answered}/${stats.total} answered</span>
           </div>
           <button class="module-action primary" type="button" data-action="open-selection" data-selection="${escapeHtml(selection.selection_id)}">Continue Current Selection</button>
@@ -982,7 +989,7 @@
           <p>No correctness feedback appears until the assessment is submitted.</p>
         </div>
         <div class="module-metrics">
-          <span>${stats.total} questions</span>
+          <span>${formatNumber(stats.total)} questions</span>
           <span>${stats.answered}/${stats.total} answered</span>
           <span>${submitted ? `${stats.correct}/${stats.total} score` : "Results hidden"}</span>
         </div>
