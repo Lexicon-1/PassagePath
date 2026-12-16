@@ -7,6 +7,8 @@
     rationalesRevised: 0,
     readAloudRebuilt: 0,
     duplicateStemGroups: 0,
+    answersBalanced: 0,
+    excerptsAssigned: 0,
   };
 
   const letters = ["A", "B", "C", "D"];
@@ -19,6 +21,22 @@
     "What idea is most clearly supported by the excerpt?",
     "Which answer follows best from the text evidence?",
     "What can the reader conclude from the excerpt?",
+    "Which idea does the excerpt support most strongly?",
+    "What does the excerpt show most clearly?",
+    "Which answer is most accurate based on the excerpt?",
+    "What should the reader understand from this part of the text?",
+    "Which choice is best supported by the details given?",
+    "What conclusion do the details in the excerpt lead to?",
+    "Which answer matches the evidence in the excerpt?",
+    "What is the best inference from this part of the selection?",
+    "Which statement is best supported by the text?",
+    "What do the details in the excerpt help the reader conclude?",
+    "Which answer uses the evidence most accurately?",
+    "What idea is supported by this part of the selection?",
+    "Which conclusion follows from the excerpt?",
+    "What does this part of the text mainly show?",
+    "Which answer is supported by the strongest evidence?",
+    "What can be inferred from the details in the excerpt?",
   ];
 
   function compactText(value) {
@@ -179,10 +197,132 @@
     });
   }
 
+
+  function hashText(value) {
+    let hash = 2166136261;
+    const text = String(value || "");
+    for (let i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+
+  function seededShuffle(items, seedText) {
+    const result = [...items];
+    let seed = hashText(seedText) || 1;
+    const next = () => {
+      seed ^= seed << 13; seed >>>= 0;
+      seed ^= seed >> 17;
+      seed ^= seed << 5; seed >>>= 0;
+      return seed / 4294967296;
+    };
+    for (let i = result.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(next() * (i + 1));
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+    return result;
+  }
+
+  // Balance correct-answer positions within a set (one level, or the
+  // standardized test) so no letter is correct far more often than others.
+  // Choice texts and the correct content do not change; only positions move.
+  function balanceAnswerPositions(questions) {
+    if (!Array.isArray(questions)) return;
+    const usable = questions.filter(
+      (q) => q && q.choices && letters.every((letter) => q.choices[letter]) && letters.includes(q.correct_choice)
+    );
+    if (usable.length < 4) return;
+    const base = Math.floor(usable.length / 4);
+    const extra = usable.length % 4;
+    const extraLetters = seededShuffle(letters, `extra:${usable[0].item_id}:${usable.length}`).slice(0, extra);
+    const targets = [];
+    letters.forEach((letter) => {
+      const count = base + (extraLetters.includes(letter) ? 1 : 0);
+      for (let i = 0; i < count; i += 1) targets.push(letter);
+    });
+    const shuffledTargets = seededShuffle(targets, `targets:${usable[0].item_id}:${usable.length}`);
+    const ordered = [...usable].sort(
+      (a, b) => hashText(a.item_id) - hashText(b.item_id) || String(a.item_id).localeCompare(String(b.item_id))
+    );
+    ordered.forEach((question, index) => {
+      const target = shuffledTargets[index];
+      const oldCorrect = question.correct_choice;
+      if (target === oldCorrect) return;
+      const distractorLetters = letters.filter((letter) => letter !== oldCorrect);
+      const shuffledDistractors = seededShuffle(distractorLetters, `distractors:${question.item_id}`);
+      const remainingSlots = letters.filter((letter) => letter !== target);
+      const oldToNew = { [oldCorrect]: target };
+      const newChoices = { [target]: question.choices[oldCorrect] };
+      shuffledDistractors.forEach((oldLetter, slotIndex) => {
+        const slot = remainingSlots[slotIndex];
+        newChoices[slot] = question.choices[oldLetter];
+        oldToNew[oldLetter] = slot;
+      });
+      question.choices = newChoices;
+      question.correct_choice = target;
+      ["rationale", "text_evidence"].forEach((field) => {
+        if (typeof question[field] !== "string") return;
+        question[field] = question[field].replace(
+          /\b(answer|option|choice) ([A-D])\b/gi,
+          (match, word, letter) => `${word} ${oldToNew[letter.toUpperCase()] || letter}`
+        );
+      });
+      question.read_aloud = buildReadAloud(question);
+      report.answersBalanced += 1;
+      report.readAloudRebuilt += 1;
+    });
+  }
+
+  const excerptStopWords = new Set(
+    "the a an and or of to in is are was were what which who why how when where does do did best most mainly about from with that this these those selection excerpt story text author reader following".split(" ")
+  );
+
+  function excerptTokens(value) {
+    return new Set(
+      String(value || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9 ]/g, " ")
+        .split(/\s+/)
+        .filter((word) => word.length > 2 && !excerptStopWords.has(word))
+    );
+  }
+
+  // Give questions that have no excerpt the best-matching excerpt already
+  // used elsewhere in the same selection, scored by shared key words with
+  // the stem, correct answer, and rationale. Weak matches are left for
+  // expert revision rather than guessed.
+  function assignMissingExcerpts(allQuestions) {
+    const pool = [...new Set(allQuestions.map((q) => q.excerpt).filter((e) => e && String(e).trim()))]
+      .map((excerpt) => ({ excerpt, tokens: excerptTokens(excerpt) }));
+    if (!pool.length) return;
+    allQuestions.forEach((question) => {
+      if (question.excerpt && String(question.excerpt).trim()) return;
+      const questionTokens = excerptTokens(
+        `${question.stem || ""} ${question.choices?.[question.correct_choice] || ""} ${question.rationale || ""}`
+      );
+      let best = null;
+      let bestScore = 0;
+      pool.forEach((candidate) => {
+        let score = 0;
+        questionTokens.forEach((token) => { if (candidate.tokens.has(token)) score += 1; });
+        if (score > bestScore) { bestScore = score; best = candidate; }
+      });
+      if (best && bestScore >= 3) {
+        question.excerpt = best.excerpt;
+        if (!question.text_evidence || /use details from the selection/i.test(question.text_evidence)) {
+          question.text_evidence = `Use the excerpt: ${best.excerpt}`;
+        }
+        report.excerptsAssigned += 1;
+      }
+    });
+  }
+
   function cleanQuestionSet(questions, context) {
     if (!Array.isArray(questions)) return;
     questions.forEach((question) => cleanQuestion(question, context));
     reduceDuplicateStems(questions);
+    balanceAnswerPositions(questions);
   }
 
   function cleanSelection(selection) {
@@ -194,6 +334,10 @@
     (selection.assessment_levels || []).forEach((level) => cleanQuestionSet(level.questions, context));
     cleanQuestionSet(selection.standardized_test?.questions, context);
     cleanQuestionSet(selection.questions, context);
+    assignMissingExcerpts([
+      ...(selection.assessment_levels || []).flatMap((level) => level.questions || []),
+      ...(selection.standardized_test?.questions || []),
+    ]);
   }
 
   function cleanSkillData(data) {
