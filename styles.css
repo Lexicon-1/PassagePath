@@ -3545,3 +3545,47 @@ summary:focus-visible {
     transition: none;
   }
 }
+
+/* Remaining 3D details: footer links, vocabulary chips, locked levels. */
+.legal-mini-footer button {
+  border: 1px solid rgba(23, 33, 43, 0.12);
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: linear-gradient(145deg, #ffffff, #eef2f7);
+  color: var(--text-secondary, #475569);
+  font-weight: 900;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.06),
+    0 3px 0 rgba(23, 33, 43, 0.22),
+    0 8px 14px rgba(23, 33, 43, 0.12);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.legal-mini-footer button:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 1px 0 rgba(23, 33, 43, 0.22),
+    0 4px 8px rgba(23, 33, 43, 0.12);
+}
+
+.vocab-strip span {
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: linear-gradient(145deg, #fffbeb, #fef3c7);
+  color: #92400e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(23, 33, 43, 0.06),
+    0 3px 0 rgba(217, 119, 6, 0.45),
+    0 7px 12px rgba(217, 119, 6, 0.16);
+}
+
+.ribbon-node.locked {
+  opacity: 0.8;
+  background: linear-gradient(145deg, #f8fafc, #e2e8f0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 0 rgba(23, 33, 43, 0.06),
+    0 4px 0 rgba(100, 116, 139, 0.45),
+    0 9px 16px rgba(23, 33, 43, 0.12);
+}

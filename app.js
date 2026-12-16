@@ -747,7 +747,7 @@
             <span>${stats.answered}/${stats.total}</span>
           </div>
         </div>
-        <span class="status-pill soft">${status}</span>
+        <span class="status-pill ${status === "Ready" ? "ready" : "soft"}">${status}</span>
       </article>
     `;
   }
@@ -760,7 +760,7 @@
       <article class="selection-hero app-feature-card">
         <div class="module-topline">
           <span class="module-code rose">MV</span>
-          <span class="status-pill ready">${selection ? "Ready" : "Planned"}</span>
+          <span class="status-pill ${selection ? "ready" : "planned"}">${selection ? "Ready" : "Planned"}</span>
         </div>
         <h3>Grade ${state.grade} Selection Assessments</h3>
         <p>${selection ? `${escapeHtml(selection.curriculum)} selections by unit and week, with leveled practice and standardized tests.` : "Publisher stories, paired passages, vocabulary, and spelling-linked reading checks."}</p>
@@ -807,7 +807,7 @@
             <span>${stats.answered}/${stats.total}</span>
           </div>
         </div>
-        <span class="status-pill soft">${status}</span>
+        <span class="status-pill ${status === "Ready" ? "ready" : "soft"}">${status}</span>
       </article>
     `;
   }
