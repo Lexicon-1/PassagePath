@@ -3690,3 +3690,6 @@ summary:focus-visible {
     inset 0 1px 0 rgba(255, 255, 255, 0.65),
     inset 0 -2px 0 rgba(23, 33, 43, 0.18);
 }
+
+.question-title { gap: 14px; }
+.question-title .listen-button { margin-bottom: 6px; flex: none; }

@@ -84,6 +84,8 @@
     next = next.replace(/:\s*$/g, "?");
     next = next.replace(/\?\?/g, "?");
     next = next.replace(/\s+Use text evidence\.\?$/i, "?");
+    next = next.replace(/Which choice most clearly connects the evidence to\?/i, "Which choice most clearly connects the evidence to the author's claim?");
+    next = next.replace(/What should a careful reader infer from the detail connected to\?/i, "What should a careful reader infer from this detail?");
     return ensureEndMark(next, "?");
   }
 
@@ -293,11 +295,13 @@
   // the stem, correct answer, and rationale. Weak matches are left for
   // expert revision rather than guessed.
   function assignMissingExcerpts(allQuestions) {
-    const pool = [...new Set(allQuestions.map((q) => q.excerpt).filter((e) => e && String(e).trim()))]
+    const pool = [...new Set(allQuestions.map((q) => q.excerpt).filter((e) => e && String(e).trim() && !/includes details that support careful/i.test(e)))]
       .map((excerpt) => ({ excerpt, tokens: excerptTokens(excerpt) }));
     if (!pool.length) return;
     allQuestions.forEach((question) => {
-      if (question.excerpt && String(question.excerpt).trim()) return;
+      const hasRealExcerpt = question.excerpt && String(question.excerpt).trim()
+        && !/includes details that support careful/i.test(question.excerpt);
+      if (hasRealExcerpt) return;
       const questionTokens = excerptTokens(
         `${question.stem || ""} ${question.choices?.[question.correct_choice] || ""} ${question.rationale || ""}`
       );
