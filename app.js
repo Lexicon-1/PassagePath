@@ -551,22 +551,76 @@
     }
   }
 
-  function speak(text) {
+  const PREFERRED_VOICES = ["Christopher", "Emma", "Aria", "Jenny", "Guy", "Ana", "Eric", "Michelle", "Roger", "Steffan"];
+  const voiceKey = "passagePathVoice";
+
+  function availableVoices() {
+    if (!("speechSynthesis" in window)) return [];
+    const voices = window.speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+    const preferred = [];
+    PREFERRED_VOICES.forEach((name) => {
+      const match = voices.find((v) => v.name.toLowerCase().includes(name.toLowerCase()) && !preferred.includes(v));
+      if (match) preferred.push(match);
+    });
+    const microsoft = voices.filter((v) => /microsoft/i.test(v.name) && !preferred.includes(v));
+    const rest = voices.filter((v) => !preferred.includes(v) && !microsoft.includes(v));
+    return [...preferred, ...microsoft, ...rest];
+  }
+
+  function selectedVoice() {
+    const voices = availableVoices();
+    if (!voices.length) return null;
+    const saved = localStorage.getItem(voiceKey);
+    return voices.find((v) => v.name === saved) || voices[0];
+  }
+
+  function voicePickerHtml() {
+    const voices = availableVoices();
+    if (!voices.length) return "";
+    const current = selectedVoice();
+    const options = voices.slice(0, 12).map((v) => {
+      const short = v.name.replace(/^Microsoft\s+/i, "").replace(/\s*-\s*English.*$/i, "").trim();
+      return `<option value="${escapeHtml(v.name)}" ${current && v.name === current.name ? "selected" : ""}>${escapeHtml(short)}</option>`;
+    }).join("");
+    return `<label class="voice-picker"><span>Reader</span><select data-voice-picker aria-label="Choose your reader voice">${options}</select></label>`;
+  }
+
+  function speak(text, options = {}) {
     if (!("speechSynthesis" in window)) {
       showToast("Read-aloud is not available in this browser.");
       return;
     }
-
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "en-US";
-    utterance.rate = 0.92;
+    const voice = selectedVoice();
+    if (voice) { utterance.voice = voice; utterance.lang = voice.lang; } else utterance.lang = "en-US";
+    utterance.rate = options.rate || 0.92;
+    utterance.pitch = options.pitch || 1;
     utterance.onend = () => setAudioActive(false);
     utterance.onerror = () => setAudioActive(false);
     activeUtterance = utterance;
     setAudioActive(true);
-    showToast("Reading aloud");
+    if (!options.quiet) showToast("Reading aloud");
     window.speechSynthesis.speak(utterance);
+  }
+
+  const PRAISE = ["Perfect!", "Well done!", "Excellent!", "Great job!", "Wonderful!", "You got it!"];
+  const ENCOURAGE = ["Try again.", "Sorry, not quite. Try again.", "Good try. Have another go.", "Almost. Try once more."];
+
+  function speakFeedback(correct) {
+    const lines = correct ? PRAISE : ENCOURAGE;
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    speak(line, { quiet: true, rate: 1, pitch: correct ? 1.15 : 0.95 });
+  }
+
+  function questionSpeechText(question) {
+    const parts = [];
+    if (question.excerpt) parts.push(question.excerpt);
+    parts.push(question.stem);
+    ["A", "B", "C", "D"].forEach((letter) => {
+      if (question.choices?.[letter]) parts.push(`${letter}. ${question.choices[letter]}`);
+    });
+    return parts.join(" ... ").replace(/\s+/g, " ").trim();
   }
 
   function stopSpeech(announce = false) {
@@ -1073,7 +1127,7 @@
     return `
       <section class="question-block assessment-question-card" data-question-id="${escapeHtml(question.item_id)}">
         <div class="question-title">
-          <button class="listen-button" type="button" data-speak="${escapeHtml(question.read_aloud)}">Listen</button>
+          <div class="listen-row"><button class="listen-button" type="button" data-speak-question="${escapeHtml(question.item_id)}">Listen</button>${voicePickerHtml()}</div>
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
             ${categoryTab(question)}
@@ -1096,8 +1150,8 @@
       <div class="sticky-action-bar">
         <button class="nav-button" type="button" data-action="selection-prev-question" ${state.selectionQuestionIndex === 0 ? "disabled" : ""}>Previous</button>
         <span>${questions.filter((entry) => selectionItemProgress(entry.item_id)).length}/${questions.length} answered</span>
-        <button class="nav-button primary" type="button" data-action="${isLast ? "finish-selection-assessment" : "selection-next-question"}" ${saved ? "" : "disabled"}>
-          ${isLast ? (state.selectionMode === "standardized" ? "Submit Test" : "Finish Level") : "Next Question"}
+        <button class="nav-button primary" type="button" data-action="${isLast ? "review-before-finish" : "selection-next-question"}">
+          ${isLast ? "Review Answers" : "Next Question"}
         </button>
       </div>
     `;
@@ -1197,7 +1251,7 @@
           <div class="sticky-action-bar">
             <button class="nav-button" type="button" data-action="practice-prev-question" ${index === 0 ? "disabled" : ""}>Previous</button>
             <span>${stats.answered}/${stats.total} answered</span>
-            <button class="nav-button primary" type="button" data-action="${isLast ? "finish-skill-level" : "practice-next-question"}" ${saved ? "" : "disabled"}>
+            <button class="nav-button primary" type="button" data-action="${isLast ? "finish-skill-level" : "practice-next-question"}">
               ${isLast ? "Finish Level" : "Next Question"}
             </button>
           </div>
@@ -1246,7 +1300,7 @@
     return `
       <section class="question-block assessment-question-card" data-question-id="${escapeHtml(question.item_id)}">
         <div class="question-title">
-          <button class="listen-button" type="button" data-speak="${escapeHtml(question.read_aloud)}">Listen</button>
+          <div class="listen-row"><button class="listen-button" type="button" data-speak-question="${escapeHtml(question.item_id)}">Listen</button>${voicePickerHtml()}</div>
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
             ${question.excerpt ? `<p class="question-excerpt">${escapeHtml(question.excerpt)}</p>` : ""}
@@ -1310,6 +1364,7 @@
       answered_at: new Date().toISOString(),
     };
     saveState();
+    speakFeedback(choice === question.correct_choice);
     refreshSkillQuestion();
   }
 
@@ -1325,6 +1380,7 @@
       answered_at: new Date().toISOString(),
     };
     saveState();
+    if (state.selectionMode !== "standardized") speakFeedback(choice === question.correct_choice);
     refreshSelectionQuestion();
   }
 
@@ -1344,7 +1400,7 @@
       <div class="sticky-action-bar">
         <button class="nav-button" type="button" data-action="practice-prev-question" ${index === 0 ? "disabled" : ""}>Previous</button>
         <span>${stats.answered}/${stats.total} answered</span>
-        <button class="nav-button primary" type="button" data-action="${isLast ? "finish-skill-level" : "practice-next-question"}" ${saved ? "" : "disabled"}>
+        <button class="nav-button primary" type="button" data-action="${isLast ? "finish-skill-level" : "practice-next-question"}">
           ${isLast ? "Finish Level" : "Next Question"}
         </button>
       </div>
@@ -1665,6 +1721,29 @@
     });
   }
 
+
+  function showReviewBeforeFinish() {
+    const selection = currentSelection();
+    const questions = currentSelectionQuestions(selection);
+    const answered = questions.filter((q) => selectionItemProgress(q.item_id)).length;
+    const squares = questions.map((q, i) => {
+      const done = Boolean(selectionItemProgress(q.item_id));
+      const label = CATEGORY_LABELS[q.category] || "";
+      return `<button class="review-square ${done ? "answered" : "unanswered"}" type="button" data-action="review-jump" data-index="${i}" aria-label="Question ${i + 1}${label ? ", " + label : ""}, ${done ? "answered" : "not answered"}">${i + 1}</button>`;
+    }).join("");
+    showBottomSheet({
+      title: "Review Your Work",
+      body: `
+        <p class="sheet-copy">You answered ${answered} of ${questions.length} questions. Green squares are answered, red squares are not answered yet. Tap a square to go to that question.</p>
+        <div class="review-grid">${squares}</div>
+        <div class="unlock-actions">
+          <button class="nav-button" type="button" data-layer-close="sheet">Keep Working</button>
+          <button class="nav-button primary" type="button" data-action="finish-selection-assessment">${state.selectionMode === "standardized" ? "Submit Test" : "Finish Level"}</button>
+        </div>
+      `,
+    });
+  }
+
   function showSelectionCompletionModal() {
     const selection = currentSelection();
     const stats = selectionLevelStats(selection, state.selectionLevel);
@@ -1795,10 +1874,6 @@
     const selection = currentSelection();
     const questions = currentSelectionQuestions(selection);
     const currentQuestion = questions[state.selectionQuestionIndex];
-    if (delta > 0 && currentQuestion && !selectionItemProgress(currentQuestion.item_id)) {
-      showToast("Choose an answer first");
-      return;
-    }
     state.selectionQuestionIndex = clamp(state.selectionQuestionIndex + delta, 0, questions.length - 1);
     stopSpeech(false);
     commit({ direction: delta < 0 ? "pop" : "push" });
@@ -1820,6 +1895,16 @@
     const speakButton = event.target.closest("[data-speak]");
     if (speakButton) {
       speak(speakButton.dataset.speak);
+      return;
+    }
+
+    const speakQuestionButton = event.target.closest("[data-speak-question]");
+    if (speakQuestionButton) {
+      const itemId = speakQuestionButton.dataset.speakQuestion;
+      const question = [...selections.flatMap((sel) => selectionAllQuestions(sel)),
+        ...skillPackages.flatMap((skill) => skillAllQuestions(skill))]
+        .find((entry) => entry.item_id === itemId);
+      if (question) speak(questionSpeechText(question));
       return;
     }
 
@@ -2105,7 +2190,22 @@
       return;
     }
 
+    if (action === "review-before-finish") {
+      showReviewBeforeFinish();
+      return;
+    }
+
+    if (action === "review-jump") {
+      state.selectionQuestionIndex = Number(actionButton.dataset.index) || 0;
+      closeSheet();
+      stopSpeech(false);
+      saveState();
+      render({ direction: "pop" });
+      return;
+    }
+
     if (action === "finish-selection-assessment") {
+      closeSheet();
       const selection = currentSelection();
       if (state.selectionMode === "standardized") {
         showSubmitTestSheet();
@@ -2161,6 +2261,18 @@
       resetAllProgress();
     }
   });
+
+  document.addEventListener("change", (event) => {
+    const picker = event.target.closest("[data-voice-picker]");
+    if (!picker) return;
+    localStorage.setItem(voiceKey, picker.value);
+    const short = picker.value.replace(/^Microsoft\s+/i, "").replace(/\s*-\s*English.*$/i, "").trim();
+    speak(`Hello! I am ${short}. I will read for you.`, { quiet: true });
+  });
+
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.onvoiceschanged = () => render({ direction: "fade" });
+  }
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {

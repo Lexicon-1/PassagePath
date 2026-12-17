@@ -1,9 +1,9 @@
-const CACHE_NAME = "passage-path-v95";
+const CACHE_NAME = "passage-path-v96";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=categorytabs1-all3d4",
-  "./app.js?v=reduced15-1",
+  "./styles.css?v=voices1",
+  "./app.js?v=voices1",
   "./data/content.js?v=passagepath",
   "./data/reading-skills.js?v=skills2",
   "./data/selections.js?v=unit1",
