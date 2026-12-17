@@ -737,7 +737,7 @@
   function renderGradeButton(grade) {
     const active = grade === state.grade ? " active" : "";
     const disabled = liveGrades.includes(grade) ? "" : " disabled";
-    const label = grade === 3 ? "Skills" : liveGrades.includes(grade) ? "Live" : "Soon";
+    const label = liveGrades.includes(grade) ? "Live" : "Soon";
     return `
       <button class="grade-button grade-${grade}${active}" type="button" data-action="grade" data-grade="${grade}"${disabled}>
         <strong>G${grade}</strong>
@@ -1452,7 +1452,7 @@
         <div class="sheet-option-list">
           ${[1, 2, 3, 4, 5].map((grade) => {
             const available = liveGrades.includes(grade);
-            const status = available ? (grade === 3 ? "Reading Skills available" : "Reading Selections available") : "Coming soon";
+            const status = available ? "Reading Selections available" : "Coming soon";
             return `
               <button class="sheet-option grade-option grade-${grade} ${grade === state.grade ? "active" : ""}" type="button" data-action="grade" data-grade="${grade}" ${available ? "" : "disabled"}>
                 <span>Grade ${grade}</span>
@@ -2001,7 +2001,7 @@
       if (!liveGrades.includes(grade)) return;
       state.grade = grade;
       state.view = "dashboard";
-      state.track = grade === 3 ? "skills" : "selections";
+      state.track = "selections";
       state.skillId = firstSkillForGrade(grade)?.skill_id || state.skillId;
       state.selectionId = selections.find((selection) => selection.grade === grade)?.selection_id || defaultSelectionId;
       state.selectionMode = "level";
