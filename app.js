@@ -303,7 +303,7 @@
 
   function selectionAllQuestions(selection) {
     if (!selection) return [];
-    const leveled = (selection.assessment_levels || []).flatMap((level) => level.questions || []);
+    const leveled = (selection.assessment_levels || []).flatMap((level) => (level.questions || []).filter((q) => !q.retired));
     const standardized = selection.standardized_test?.questions || [];
     if (leveled.length || standardized.length) return [...leveled, ...standardized];
     return selection.questions || [];
@@ -318,9 +318,10 @@
 
   function currentSelectionQuestions(selection) {
     if (!selection) return [];
-    const questions = state.selectionMode === "standardized"
+    const allQuestions = state.selectionMode === "standardized"
       ? selection.standardized_test?.questions || selection.questions || []
       : currentSelectionLevel(selection)?.questions || selection.questions || [];
+    const questions = allQuestions.filter((question) => !question.retired);
     if (!questions.some((question) => question.category in CATEGORY_ORDER)) return questions;
     return questions
       .map((question, index) => ({ question, index }))
@@ -403,7 +404,7 @@
 
   function selectionLevelStats(selection, levelNumber) {
     const level = (selection?.assessment_levels || []).find((entry) => entry.level === levelNumber);
-    const questions = level?.questions || [];
+    const questions = (level?.questions || []).filter((q) => !q.retired);
     const answered = questions.filter((question) => selectionItemProgress(question.item_id));
     const correct = answered.filter((question) => selectionItemProgress(question.item_id).correct).length;
     return { total: questions.length, answered: answered.length, correct };
@@ -804,7 +805,7 @@
   function renderSelectionCard(selection, index) {
     const stats = selectionStats(selection);
     const currentPercent = percent(stats.answered, stats.total);
-    const perLevel = selection.assessment_levels?.[0]?.item_count || 0;
+    const perLevel = (selection.assessment_levels?.[0]?.questions || []).filter((q) => !q.retired).length || selection.assessment_levels?.[0]?.item_count || 0;
     const tone = index % 3 === 0 ? "teal" : index % 3 === 1 ? "blue" : "amber";
     const status = stats.answered ? "Continue" : "Ready";
     return `
@@ -2051,11 +2052,11 @@
         showPurchaseSheet(selection, level);
         return;
       }
-      const questions = (selection?.assessment_levels || []).find((entry) => entry.level === level)?.questions || [];
+      const questions = ((selection?.assessment_levels || []).find((entry) => entry.level === level)?.questions || []).filter((q) => !q.retired);
       state.selectionMode = "level";
       state.selectionLevel = level;
       state.selectionStage = "assessment";
-      state.selectionQuestionIndex = firstUnansweredIndex(questions, selectionItemProgress);
+      state.selectionQuestionIndex = firstUnansweredIndex(currentSelectionQuestions(selection), selectionItemProgress);
       closeModal();
       closeSheet();
       saveState();
@@ -2076,7 +2077,7 @@
       const questions = selection?.standardized_test?.questions || [];
       state.selectionMode = "standardized";
       state.selectionStage = "assessment";
-      state.selectionQuestionIndex = firstUnansweredIndex(questions, selectionItemProgress);
+      state.selectionQuestionIndex = firstUnansweredIndex(currentSelectionQuestions(selection), selectionItemProgress);
       saveState();
       stopSpeech(false);
       render({ direction: "push" });
