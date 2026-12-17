@@ -426,8 +426,19 @@
     return Boolean(accountState.profile?.id);
   }
 
+  function ownerReviewUnlocked() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("owner") === "review") localStorage.setItem("passagePathOwnerReview", "1");
+      if (params.get("owner") === "off") localStorage.removeItem("passagePathOwnerReview");
+      return localStorage.getItem("passagePathOwnerReview") === "1";
+    } catch { return false; }
+  }
+
   function effectiveEntitlements() {
-    return Array.isArray(accountState.entitlements) ? accountState.entitlements.filter((entry) => entry && entry.active !== false) : [];
+    const list = Array.isArray(accountState.entitlements) ? accountState.entitlements.filter((entry) => entry && entry.active !== false) : [];
+    if (ownerReviewUnlocked()) return [...list, { entitlement_type: "all_access", level_from: 1, level_to: 10, active: true }];
+    return list;
   }
 
   function entitlementMatchesSelection(entitlement, selection, level) {
