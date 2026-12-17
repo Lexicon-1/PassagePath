@@ -1,4 +1,4 @@
-const CACHE_NAME = "passage-path-v106";
+const CACHE_NAME = "passage-path-v107";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -133,7 +133,9 @@ const APP_SHELL = [
   "./data/revisions-g5-u5-w3-reduced15.js?v=rev1",
   "./data/revisions-g5-u5-w2-textbook.js?v=rev1",
   "./data/revisions-g5-u5-w2-reduced15.js?v=rev1",
-  "./data/question-categories.js?v=cat11",
+  "./data/revisions-g5-u5-w5-textbook.js?v=rev1",
+  "./data/revisions-g5-u5-w5-reduced15.js?v=rev1",
+  "./data/question-categories.js?v=cat12",
   "./manifest.webmanifest",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
