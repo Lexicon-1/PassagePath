@@ -313,12 +313,25 @@
     return (selection?.assessment_levels || []).find((entry) => entry.level === state.selectionLevel) || selection?.assessment_levels?.[0] || null;
   }
 
+  const CATEGORY_ORDER = { vocabulary: 0, first_read: 1, close_read: 2 };
+  const CATEGORY_LABELS = { vocabulary: "Vocabulary", first_read: "First Read", close_read: "Close Read" };
+
   function currentSelectionQuestions(selection) {
     if (!selection) return [];
-    if (state.selectionMode === "standardized") {
-      return selection.standardized_test?.questions || selection.questions || [];
-    }
-    return currentSelectionLevel(selection)?.questions || selection.questions || [];
+    const questions = state.selectionMode === "standardized"
+      ? selection.standardized_test?.questions || selection.questions || []
+      : currentSelectionLevel(selection)?.questions || selection.questions || [];
+    if (!questions.some((question) => question.category in CATEGORY_ORDER)) return questions;
+    return questions
+      .map((question, index) => ({ question, index }))
+      .sort((a, b) => (CATEGORY_ORDER[a.question.category] ?? 3) - (CATEGORY_ORDER[b.question.category] ?? 3) || a.index - b.index)
+      .map(({ question }) => question);
+  }
+
+  function categoryTab(question) {
+    const label = CATEGORY_LABELS[question.category];
+    if (!label) return "";
+    return `<span class="category-tab category-${question.category}">${label}</span>`;
   }
 
   function flatSkillItems(unit) {
@@ -1062,6 +1075,7 @@
           <button class="listen-button" type="button" data-speak="${escapeHtml(question.read_aloud)}">Listen</button>
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
+            ${categoryTab(question)}
             ${question.excerpt ? `<p class="question-excerpt">${escapeHtml(question.excerpt)}</p>` : ""}
             <p>${escapeHtml(question.stem)}</p>
           </div>
