@@ -628,6 +628,11 @@
   }
 
   function questionSpeechText(question) {
+    // Listen-and-spell: the target word is spoken only (audio_prompt, never
+    // displayed); choices are not read aloud, as misspellings sound the same.
+    if (question.audio_prompt) {
+      return question.audio_prompt.replace(/\s+/g, " ").trim();
+    }
     const parts = [];
     if (question.excerpt) parts.push(question.excerpt);
     parts.push(question.stem);
