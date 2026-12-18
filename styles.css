@@ -3725,3 +3725,10 @@ summary:focus-visible {
 .review-square.answered { background: linear-gradient(180deg, #22c55e, #15803d); }
 .review-square.unanswered { background: linear-gradient(180deg, #ef4444, #b91c1c); }
 .review-square:active { transform: translateY(2px); }
+
+/* Grammar / Spelling tracks (Grade 1) */
+.category-grammar { background: linear-gradient(180deg, #ec4899, #be185d); }
+.category-spelling { background: linear-gradient(180deg, #f97316, #c2410c); }
+.track-tab.grammar { --tab-accent: #ec4899; }
+.track-tab.spelling { --tab-accent: #f97316; }
+.question-illustration { display:block; width:min(100%,420px); height:auto; border-radius:18px; margin:10px auto; box-shadow:0 10px 24px rgba(0,0,0,.18); }

@@ -136,7 +136,7 @@
       ...defaultState,
       ...value,
       grade,
-      track: value?.track === "skills" ? "skills" : "selections",
+      track: ["skills","grammar","spelling"].includes(value?.track) && (value.track === "skills" || grade === 1) ? value.track : "selections",
       skillId: gradeSkill?.skill_id || defaultSkillId,
       view: requestedView === "practice" || requestedView === "selection" || requestedView === "info" ? requestedView : "dashboard",
       level: Math.min(10, Math.max(1, Number(value?.level) || 1)),
@@ -292,8 +292,10 @@
     return selectionProgress[itemId] || null;
   }
 
+  function selectionTrack(selection) { return selection.track || "selections"; }
   function currentGradeSelections() {
-    return selections.filter((selection) => selection.grade === state.grade);
+    const track = state.track === "grammar" || state.track === "spelling" ? state.track : "selections";
+    return selections.filter((selection) => selection.grade === state.grade && selectionTrack(selection) === track);
   }
 
   function currentSelection() {
@@ -314,7 +316,7 @@
   }
 
   const CATEGORY_ORDER = { vocabulary: 0, first_read: 1, close_read: 2 };
-  const CATEGORY_LABELS = { vocabulary: "Vocabulary", first_read: "First Read", close_read: "Close Read" };
+  const CATEGORY_LABELS = { vocabulary: "Vocabulary", first_read: "First Read", close_read: "Close Read", grammar: "Grammar", spelling: "Spelling" };
 
   function currentSelectionQuestions(selection) {
     if (!selection) return [];
@@ -411,7 +413,8 @@
   }
 
   function gradeSelectionStats(grade) {
-    const gradeSelections = selections.filter((selection) => selection.grade === grade);
+    const track = grade === state.grade && (state.track === "grammar" || state.track === "spelling") ? state.track : "selections";
+    const gradeSelections = selections.filter((selection) => selection.grade === grade && selectionTrack(selection) === track);
     const questions = gradeSelections.flatMap((selection) => selectionAllQuestions(selection));
     const answered = questions.filter((question) => selectionItemProgress(question.item_id));
     const correct = answered.filter((question) => selectionItemProgress(question.item_id)?.correct).length;
@@ -689,7 +692,7 @@
           <div class="hero-copy">
             <span class="kicker">Grade ${state.grade} Reading Studio</span>
             <h2>PassagePath</h2>
-            <p>Reading Skills and Selection Assessments</p>
+            <p>Reading, Grammar and Spelling Assessments</p>
           </div>
           <div class="hero-meter" aria-label="${currentPercent}% complete">
             <div class="meter-ring" style="--value: ${currentPercent}">
@@ -723,6 +726,15 @@
             <span class="tab-mark selections-mark" aria-hidden="true">SL</span>
             <span>Reading Selections</span>
           </button>
+          ${state.grade === 1 ? `
+          <button class="track-tab grammar ${state.track === "grammar" ? "active" : ""}" type="button" data-action="track" data-track="grammar">
+            <span class="tab-mark grammar-mark" aria-hidden="true">GR</span>
+            <span>Grammar</span>
+          </button>
+          <button class="track-tab spelling ${state.track === "spelling" ? "active" : ""}" type="button" data-action="track" data-track="spelling">
+            <span class="tab-mark spelling-mark" aria-hidden="true">SP</span>
+            <span>Spelling</span>
+          </button>` : ""}
         </nav>
 
         <section class="dashboard-grid app-tab-panel">
@@ -841,11 +853,11 @@
           <span class="module-code rose">MV</span>
           <span class="status-pill ${selection ? "ready" : "planned"}">${selection ? "Ready" : "Planned"}</span>
         </div>
-        <h3>Grade ${state.grade} Selection Assessments</h3>
+        <h3>Grade ${state.grade} ${state.track === "grammar" ? "Grammar" : state.track === "spelling" ? "Spelling" : "Selection"} Assessments</h3>
         <p>${selection ? `${escapeHtml(selection.curriculum)} selections by unit and week, with leveled practice and standardized tests.` : "Publisher stories, paired passages, vocabulary, and spelling-linked reading checks."}</p>
         ${selection ? `
           <div class="module-metrics">
-            <span>${gradeSelections.length} selections</span>
+            <span>${gradeSelections.length} ${state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
             <span>${formatNumber(stats.total)} questions</span>
             <span>${stats.answered}/${stats.total} answered</span>
           </div>
@@ -1142,6 +1154,7 @@
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
             ${categoryTab(question)}
+            ${question.illustration_src && window.G1_GS_ILLUSTRATIONS?.[question.illustration_src] ? `<img class="question-illustration" src="${window.G1_GS_ILLUSTRATIONS[question.illustration_src]}" alt="" loading="lazy">` : ""}
             ${question.excerpt ? `<p class="question-excerpt">${escapeHtml(question.excerpt)}</p>` : ""}
             <p>${escapeHtml(question.stem)}</p>
           </div>
@@ -1314,6 +1327,7 @@
           <div class="listen-row"><button class="listen-button" type="button" data-speak-question="${escapeHtml(question.item_id)}">Listen</button>${voicePickerHtml()}</div>
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
+            ${question.illustration_src && window.G1_GS_ILLUSTRATIONS?.[question.illustration_src] ? `<img class="question-illustration" src="${window.G1_GS_ILLUSTRATIONS[question.illustration_src]}" alt="" loading="lazy">` : ""}
             ${question.excerpt ? `<p class="question-excerpt">${escapeHtml(question.excerpt)}</p>` : ""}
             <p>${escapeHtml(question.stem)}</p>
           </div>
@@ -1985,7 +1999,8 @@
     }
 
     if (action === "track") {
-      state.track = actionButton.dataset.track === "selections" ? "selections" : "skills";
+      state.track = ["selections","grammar","spelling"].includes(actionButton.dataset.track) ? actionButton.dataset.track : "skills";
+      if ((state.track === "grammar" || state.track === "spelling")) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
       if (state.track === "skills") {
         state.skillId = (skillsForGrade(state.grade).find((skill) => skill.skill_id === state.skillId) || firstSkillForGrade(state.grade))?.skill_id || state.skillId;
       }
@@ -2119,7 +2134,7 @@
 
     if (action === "open-selection") {
       state.view = "selection";
-      state.track = "selections";
+      state.track = selectionTrack(selections.find((entry) => entry.selection_id === actionButton.dataset.selection) || {});
       state.selectionId = actionButton.dataset.selection || state.selectionId || defaultSelectionId;
       state.selectionMode = "level";
       state.selectionLevel = 1;
