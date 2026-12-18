@@ -674,7 +674,7 @@
     const letters = ["A", "B", "C", "D"].filter((letter) => question.choices?.[letter]);
     if (letters.length) {
       parts.push("Now listen to the choices.");
-      letters.forEach((letter) => parts.push(`${letter}. ${question.choices[letter]}`));
+      letters.forEach((letter) => parts.push(question.choices[letter])); // no A/B/C/D spoken; pause between choices
     }
     return parts;
   }
@@ -1175,19 +1175,15 @@
           </article>
           <div class="question-panel">
             <div data-selection-question-slot>
-              ${renderSelectionPlayerQuestion(selection, questions[state.selectionQuestionIndex], state.selectionQuestionIndex, questions.length)}
+              ${renderSelectionPlayerQuestion(selection, questions[state.selectionQuestionIndex], state.selectionQuestionIndex, questions.length, questions)}
             </div>
           </div>
         </section>
-
-        <div data-selection-action-slot>
-          ${renderSelectionActionBar(questions)}
-        </div>
       </div>
     `;
   }
 
-  function renderSelectionPlayerQuestion(selection, question, index, total) {
+  function renderSelectionPlayerQuestion(selection, question, index, total, questions) {
     const saved = selectionItemProgress(question.item_id);
     const submitted = submittedSelectionTests[selection.selection_id];
     const reveal = state.selectionMode !== "standardized" || submitted;
@@ -1204,6 +1200,7 @@
           </div>
         </div>
         <div class="choice-list">${renderChoiceButtons(question, saved, "selection-answer", reveal)}</div>
+        ${questions ? renderSelectionActionBar(questions) : ""}
         ${saved && reveal ? renderFeedbackPanel(question, saved, "Evidence habit") : ""}
         ${saved && !reveal ? `<div class="feedback neutral"><strong>Answer saved.</strong><br>Feedback will appear after you submit the assessment.</div>` : ""}
       </section>
@@ -1215,7 +1212,7 @@
     const saved = question ? selectionItemProgress(question.item_id) : null;
     const isLast = state.selectionQuestionIndex >= questions.length - 1;
     return `
-      <div class="sticky-action-bar">
+      <div class="question-action-bar">
         <button class="nav-button" type="button" data-action="selection-prev-question" ${state.selectionQuestionIndex === 0 ? "disabled" : ""}>Previous</button>
         <span>${questions.filter((entry) => selectionItemProgress(entry.item_id)).length}/${questions.length} answered</span>
         <button class="nav-button primary" type="button" data-action="${isLast ? "review-before-finish" : "selection-next-question"}">
@@ -1310,20 +1307,10 @@
 
           <div class="question-panel">
             <div data-skill-question-slot>
-              ${renderSkillPlayerQuestion(item.question, index, items.length)}
+              ${renderSkillPlayerQuestion(item.question, index, items.length, stats)}
             </div>
           </div>
         </section>
-
-        <div data-skill-action-slot>
-          <div class="sticky-action-bar">
-            <button class="nav-button" type="button" data-action="practice-prev-question" ${index === 0 ? "disabled" : ""}>Previous</button>
-            <span>${stats.answered}/${stats.total} answered</span>
-            <button class="nav-button primary" type="button" data-action="${isLast ? "finish-skill-level" : "practice-next-question"}">
-              ${isLast ? "Finish Level" : "Next Question"}
-            </button>
-          </div>
-        </div>
       </div>
     `;
   }
@@ -1363,7 +1350,7 @@
       .join("");
   }
 
-  function renderSkillPlayerQuestion(question, index, total) {
+  function renderSkillPlayerQuestion(question, index, total, stats) {
     const saved = itemProgress(question.item_id);
     return `
       <section class="question-block assessment-question-card" data-question-id="${escapeHtml(question.item_id)}">
@@ -1377,6 +1364,11 @@
           </div>
         </div>
         <div class="choice-list">${renderChoiceButtons(question, saved, "answer", true)}</div>
+        ${stats ? `<div class="question-action-bar">
+          <button class="nav-button" type="button" data-action="practice-prev-question" ${index === 0 ? "disabled" : ""}>Previous</button>
+          <span>${stats.answered}/${stats.total} answered</span>
+          <button class="nav-button primary" type="button" data-action="${index >= total - 1 ? "finish-skill-level" : "practice-next-question"}">${index >= total - 1 ? "Finish Level" : "Next Question"}</button>
+        </div>` : ""}
         ${saved ? renderFeedbackPanel(question, saved, "Evidence") : ""}
       </section>
     `;
@@ -1456,24 +1448,11 @@
   function refreshSkillQuestion() {
     const { items, index, item } = currentSkillItem();
     const slot = document.querySelector("[data-skill-question-slot]");
-    const actionSlot = document.querySelector("[data-skill-action-slot]");
-    if (!slot || !actionSlot || !item) {
+    if (!slot || !item) {
       render({ direction: "fade" });
       return;
     }
-    slot.innerHTML = renderSkillPlayerQuestion(item.question, index, items.length);
-    const stats = levelStats(state.level);
-    const isLast = index >= items.length - 1;
-    const saved = itemProgress(item.question.item_id);
-    actionSlot.innerHTML = `
-      <div class="sticky-action-bar">
-        <button class="nav-button" type="button" data-action="practice-prev-question" ${index === 0 ? "disabled" : ""}>Previous</button>
-        <span>${stats.answered}/${stats.total} answered</span>
-        <button class="nav-button primary" type="button" data-action="${isLast ? "finish-skill-level" : "practice-next-question"}">
-          ${isLast ? "Finish Level" : "Next Question"}
-        </button>
-      </div>
-    `;
+    slot.innerHTML = renderSkillPlayerQuestion(item.question, index, items.length, levelStats(state.level));
   }
 
   function refreshSelectionQuestion() {
@@ -1481,13 +1460,11 @@
     const questions = currentSelectionQuestions(selection);
     const question = questions[state.selectionQuestionIndex];
     const slot = document.querySelector("[data-selection-question-slot]");
-    const actionSlot = document.querySelector("[data-selection-action-slot]");
-    if (!selection || !question || !slot || !actionSlot) {
+    if (!selection || !question || !slot) {
       render({ direction: "fade" });
       return;
     }
-    slot.innerHTML = renderSelectionPlayerQuestion(selection, question, state.selectionQuestionIndex, questions.length);
-    actionSlot.innerHTML = renderSelectionActionBar(questions);
+    slot.innerHTML = renderSelectionPlayerQuestion(selection, question, state.selectionQuestionIndex, questions.length, questions);
   }
 
   function resetAllProgress() {

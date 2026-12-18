@@ -3744,3 +3744,37 @@ summary:focus-visible {
   .sticky-action-bar span { font-size: 12px; }
   .question-illustration { width: min(72vw, 300px); max-height: 36vh; object-fit: cover; }
 }
+
+/* Nav under choices (2026-12-19, Ahmad): Previous/Next directly below the
+   choices inside the question card, always close, no scrolling to page end. */
+.question-action-bar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: var(--app-shadow);
+}
+.question-action-bar span {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+}
+.question-action-bar .nav-button { white-space: nowrap; }
+.assessment-player, .practice-layout { padding-bottom: 24px; }
+@media (max-width: 920px) {
+  /* Question (with choices + nav) before the reading-context panel on phones */
+  .assessment-grid { display: flex; flex-direction: column; }
+  .assessment-grid .question-panel { order: -1; }
+}
+@media (max-width: 640px) {
+  .question-action-bar { gap: 6px; padding: 8px; }
+  .question-action-bar .nav-button { padding: 10px 10px; font-size: 14px; }
+  .question-action-bar span { font-size: 12px; }
+}
