@@ -136,7 +136,7 @@
       ...defaultState,
       ...value,
       grade,
-      track: ["skills","grammar","spelling"].includes(value?.track) && (value.track === "skills" || grade === 1) ? value.track : "selections",
+      track: ["skills","grammar","spelling"].includes(value?.track) && true ? value.track : "selections",
       skillId: gradeSkill?.skill_id || defaultSkillId,
       view: requestedView === "practice" || requestedView === "selection" || requestedView === "info" ? requestedView : "dashboard",
       level: Math.min(10, Math.max(1, Number(value?.level) || 1)),
@@ -770,7 +770,7 @@
             <span class="tab-mark selections-mark" aria-hidden="true">SL</span>
             <span>Reading Selections</span>
           </button>
-          ${state.grade === 1 ? `
+          ${true ? `
           <button class="track-tab grammar ${state.track === "grammar" ? "active" : ""}" type="button" data-action="track" data-track="grammar">
             <span class="tab-mark grammar-mark" aria-hidden="true">GR</span>
             <span>Grammar</span>
@@ -1194,7 +1194,7 @@
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
             ${categoryTab(question)}
-            ${question.illustration_src && window.G1_GS_ILLUSTRATIONS?.[question.illustration_src] ? `<img class="question-illustration" src="${window.G1_GS_ILLUSTRATIONS[question.illustration_src]}" alt="" loading="lazy">` : ""}
+            ${question.illustration_src && (window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)?.[question.illustration_src] ? `<img class="question-illustration" src="${(window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)[question.illustration_src]}" alt="" loading="lazy">` : ""}
             ${question.excerpt ? `<p class="question-excerpt">${escapeHtml(question.excerpt)}</p>` : ""}
             <p>${escapeHtml(question.stem)}</p>
           </div>
@@ -1358,7 +1358,7 @@
           <div class="listen-row"><button class="listen-button" type="button" data-speak-question="${escapeHtml(question.item_id)}">Listen</button>${voicePickerHtml()}</div>
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
-            ${question.illustration_src && window.G1_GS_ILLUSTRATIONS?.[question.illustration_src] ? `<img class="question-illustration" src="${window.G1_GS_ILLUSTRATIONS[question.illustration_src]}" alt="" loading="lazy">` : ""}
+            ${question.illustration_src && (window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)?.[question.illustration_src] ? `<img class="question-illustration" src="${(window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)[question.illustration_src]}" alt="" loading="lazy">` : ""}
             ${question.excerpt ? `<p class="question-excerpt">${escapeHtml(question.excerpt)}</p>` : ""}
             <p>${escapeHtml(question.stem)}</p>
           </div>
@@ -2021,7 +2021,7 @@
 
     if (action === "track") {
       state.track = ["selections","grammar","spelling"].includes(actionButton.dataset.track) ? actionButton.dataset.track : "skills";
-      const needGroup = (state.track === "grammar" || state.track === "spelling") && state.grade === 1 ? "gs" : (state.track === "skills" && state.grade >= 3 ? "skills" : "selections");
+      const needGroup = (state.track === "grammar" || state.track === "spelling") ? "gs" : (state.track === "skills" && state.grade >= 3 ? "skills" : "selections");
       if (window.PP_LOADED && window.PP_LOADED.group !== needGroup) { state.view = "dashboard"; saveState(); window.location.reload(); return; }
       if ((state.track === "grammar" || state.track === "spelling")) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
       if (state.track === "skills") {

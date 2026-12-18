@@ -1,4 +1,4 @@
-const CACHE_NAME = "passage-path-v127";
+const CACHE_NAME = "passage-path-v128";
 const APP_SHELL = [
   "./",
   "./index.html",
