@@ -599,13 +599,25 @@
     return `<label class="voice-picker"><span>Reader</span><select data-voice-picker aria-label="Choose your reader voice">${options}</select></label>`;
   }
 
+  function cleanSpeechText(text) {
+    return String(text || "")
+      .replace(/_+/g, " blank ")
+      .replace(/\//g, " or ")
+      .replace(/[*#~^=<>\[\]{}|\\`]/g, " ")
+      .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
+      .replace(/([.!?,;:])\1+/g, "$1")
+      .replace(/\s+([.!?,;:])/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   function speak(text, options = {}) {
     if (!("speechSynthesis" in window)) {
       showToast("Read-aloud is not available in this browser.");
       return;
     }
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
+    const utterance = new SpeechSynthesisUtterance(cleanSpeechText(text));
     const voice = selectedVoice();
     if (voice) { utterance.voice = voice; utterance.lang = voice.lang; } else utterance.lang = "en-US";
     utterance.rate = options.rate || 0.92;
