@@ -14,7 +14,7 @@
   const pendingPurchaseKey = "passagePathPendingPurchase";
   const freeLevelLimit = 3;
   const premiumLevelStart = 4;
-  const liveGrades = [2, 3, 4, 5];
+  const liveGrades = [1, 2, 3, 4, 5];
   const defaultGrade = 4;
   const commercialConfig = window.PASSAGEPATH_COMMERCIAL_CONFIG || {
     APP_NAME: "PassagePath",
