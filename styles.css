@@ -3732,3 +3732,15 @@ summary:focus-visible {
 .track-tab.grammar { --tab-accent: #ec4899; }
 .track-tab.spelling { --tab-accent: #f97316; }
 .question-illustration { display:block; width:min(100%,420px); height:auto; border-radius:18px; margin:10px auto; box-shadow:0 10px 24px rgba(0,0,0,.18); }
+
+/* Lazy-load / sticky-nav fix (2026-12-18): retained transform on .app-screen
+   made it the containing block for the fixed action bar, trapping it at page end. */
+.screen-push, .screen-pop, .screen-fade { animation-fill-mode: backwards; }
+.sticky-action-bar { z-index: 60; }
+.assessment-player, .practice-layout { padding-bottom: 118px; }
+@media (max-width: 640px) {
+  .sticky-action-bar { grid-template-columns: auto 1fr auto; gap: 8px; padding: 8px; width: calc(100vw - 16px); bottom: calc(8px + var(--safe-bottom, 0px)); }
+  .sticky-action-bar .nav-button { width: auto; padding: 10px 12px; font-size: 14px; white-space: nowrap; }
+  .sticky-action-bar span { font-size: 12px; }
+  .question-illustration { width: min(72vw, 300px); max-height: 36vh; object-fit: cover; }
+}

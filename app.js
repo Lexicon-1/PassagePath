@@ -596,7 +596,8 @@
       const short = v.name.replace(/^Microsoft\s+/i, "").replace(/\s*-\s*English.*$/i, "").trim();
       return `<option value="${escapeHtml(v.name)}" ${current && v.name === current.name ? "selected" : ""}>${escapeHtml(short)}</option>`;
     }).join("");
-    return `<label class="voice-picker"><span>Reader</span><select data-voice-picker aria-label="Choose your reader voice">${options}</select></label>`;
+    const speed = localStorage.getItem("passagePathSpeed") || "slow";
+    return `<label class="voice-picker"><span>Reader</span><select data-voice-picker aria-label="Choose your reader voice">${options}</select></label><label class="voice-picker"><span>Speed</span><select data-speed-picker aria-label="Choose reading speed"><option value="slow" ${speed === "slow" ? "selected" : ""}>Slow</option><option value="normal" ${speed === "normal" ? "selected" : ""}>Normal</option></select></label>`;
   }
 
   function cleanSpeechText(text) {
@@ -611,23 +612,45 @@
       .trim();
   }
 
+  const GRADE_RATES = { 1: 0.72, 2: 0.78, 3: 0.84, 4: 0.88, 5: 0.92 };
+  function speechRate(extra = 0) {
+    const base = GRADE_RATES[state.grade] || 0.88;
+    const normal = localStorage.getItem("passagePathSpeed") === "normal";
+    return Math.min(1, Math.max(0.6, base + (normal ? 0.15 : 0) + extra));
+  }
+  let speechQueueToken = 0;
+  let speechPauseTimer = null;
+
   function speak(text, options = {}) {
     if (!("speechSynthesis" in window)) {
       showToast("Read-aloud is not available in this browser.");
       return;
     }
+    const segments = (Array.isArray(text) ? text : [text])
+      .map((part) => cleanSpeechText(part)).filter(Boolean);
+    if (!segments.length) return;
+    const token = ++speechQueueToken;
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(cleanSpeechText(text));
+    if (speechPauseTimer) clearTimeout(speechPauseTimer);
     const voice = selectedVoice();
-    if (voice) { utterance.voice = voice; utterance.lang = voice.lang; } else utterance.lang = "en-US";
-    utterance.rate = options.rate || 0.92;
-    utterance.pitch = options.pitch || 1;
-    utterance.onend = () => setAudioActive(false);
-    utterance.onerror = () => setAudioActive(false);
-    activeUtterance = utterance;
+    const pauseMs = state.grade <= 1 ? 650 : state.grade === 2 ? 550 : 400;
+    let index = 0;
+    const speakNext = () => {
+      if (token !== speechQueueToken) return;
+      if (index >= segments.length) { setAudioActive(false); return; }
+      const utterance = new SpeechSynthesisUtterance(segments[index]);
+      if (voice) { utterance.voice = voice; utterance.lang = voice.lang; } else utterance.lang = "en-US";
+      utterance.rate = options.rate || speechRate(options.rateExtra || 0);
+      utterance.pitch = options.pitch || 1;
+      index += 1;
+      utterance.onend = () => { speechPauseTimer = setTimeout(speakNext, pauseMs); };
+      utterance.onerror = () => { if (token === speechQueueToken) setAudioActive(false); };
+      activeUtterance = utterance;
+      window.speechSynthesis.speak(utterance);
+    };
     setAudioActive(true);
     if (!options.quiet) showToast("Reading aloud");
-    window.speechSynthesis.speak(utterance);
+    speakNext();
   }
 
   const PRAISE = ["Perfect!", "Well done!", "Excellent!", "Great job!", "Wonderful!", "You got it!"];
@@ -636,25 +659,29 @@
   function speakFeedback(correct) {
     const lines = correct ? PRAISE : ENCOURAGE;
     const line = lines[Math.floor(Math.random() * lines.length)];
-    speak(line, { quiet: true, rate: 1, pitch: correct ? 1.15 : 0.95 });
+    speak(line, { quiet: true, rateExtra: 0.12, pitch: correct ? 1.15 : 0.95 });
   }
 
   function questionSpeechText(question) {
-    // Listen-and-spell: the target word is spoken only (audio_prompt, never
-    // displayed); choices are not read aloud, as misspellings sound the same.
+    // Listen-and-spell: target word spoken only (audio_prompt, never displayed);
+    // choices not read, as misspellings sound the same. Slow, with pauses.
     if (question.audio_prompt) {
-      return question.audio_prompt.replace(/\s+/g, " ").trim();
+      return question.audio_prompt.split(/\.\.\.|\./).map((part) => part.trim()).filter(Boolean);
     }
     const parts = [];
     if (question.excerpt) parts.push(question.excerpt);
     parts.push(question.stem);
-    ["A", "B", "C", "D"].forEach((letter) => {
-      if (question.choices?.[letter]) parts.push(`${letter}. ${question.choices[letter]}`);
-    });
-    return parts.join(" ... ").replace(/\s+/g, " ").trim();
+    const letters = ["A", "B", "C", "D"].filter((letter) => question.choices?.[letter]);
+    if (letters.length) {
+      parts.push("Now listen to the choices.");
+      letters.forEach((letter) => parts.push(`${letter}. ${question.choices[letter]}`));
+    }
+    return parts;
   }
 
   function stopSpeech(announce = false) {
+    speechQueueToken += 1;
+    if (speechPauseTimer) clearTimeout(speechPauseTimer);
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -2017,6 +2044,8 @@
 
     if (action === "track") {
       state.track = ["selections","grammar","spelling"].includes(actionButton.dataset.track) ? actionButton.dataset.track : "skills";
+      const needGroup = (state.track === "grammar" || state.track === "spelling") && state.grade === 1 ? "gs" : (state.track === "skills" && state.grade >= 3 ? "skills" : "selections");
+      if (window.PP_LOADED && window.PP_LOADED.group !== needGroup) { state.view = "dashboard"; saveState(); window.location.reload(); return; }
       if ((state.track === "grammar" || state.track === "spelling")) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
       if (state.track === "skills") {
         state.skillId = (skillsForGrade(state.grade).find((skill) => skill.skill_id === state.skillId) || firstSkillForGrade(state.grade))?.skill_id || state.skillId;
@@ -2043,6 +2072,7 @@
       closeSheet();
       saveState();
       stopSpeech(false);
+      if (window.PP_LOADED && window.PP_LOADED.grade !== grade) { window.location.reload(); return; }
       render({ direction: "fade" });
       return;
     }
@@ -2306,6 +2336,12 @@
   });
 
   document.addEventListener("change", (event) => {
+    const speedPicker = event.target.closest("[data-speed-picker]");
+    if (speedPicker) {
+      localStorage.setItem("passagePathSpeed", speedPicker.value);
+      speak("Hello! I will read at this speed.", { quiet: true });
+      return;
+    }
     const picker = event.target.closest("[data-voice-picker]");
     if (!picker) return;
     localStorage.setItem(voiceKey, picker.value);
