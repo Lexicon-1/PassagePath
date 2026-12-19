@@ -9,7 +9,7 @@
   if(root)root.innerHTML='<div class="empty-state">Loading Grade '+grade+'\u2026</div>';
   var list=MANIFEST.filter(function(m){return m.g.includes(grade)&&(m.t==="all"||m.t===group);});
   var pending=list.length+1;
-  function done(){if(--pending===0){var a=document.createElement("script");a.src="app.js?v=v135";document.body.appendChild(a);}}
+  function done(){if(--pending===0){var a=document.createElement("script");a.src="app.js?v=v136";document.body.appendChild(a);}}
   list.forEach(function(m){var el=document.createElement("script");el.src=m.src;el.async=false;el.onload=done;el.onerror=done;document.body.appendChild(el);});
   done();
 })();

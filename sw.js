@@ -1,10 +1,10 @@
-const CACHE_NAME = "passage-path-v135";
+const CACHE_NAME = "passage-path-v136";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=v135",
-  "./loader.js?v=v135",
-  "./app.js?v=v135",
+  "./styles.css?v=v136",
+  "./loader.js?v=v136",
+  "./app.js?v=v136",
   "./manifest.webmanifest",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",

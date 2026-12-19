@@ -85,6 +85,16 @@
     state.view = "info";
     state.infoPage = requestedInfoPage;
   }
+  // Intro film repeats on every app open (Ahmad, 2026-12-19). The only
+  // exception is the app's own one-shot reload when switching grade/track
+  // group for lazy loading, flagged just before that reload.
+  let skipIntroOnce = false;
+  try {
+    skipIntroOnce = sessionStorage.getItem("passagePathSkipIntroOnce") === "1";
+    if (skipIntroOnce) sessionStorage.removeItem("passagePathSkipIntroOnce");
+  } catch (e) { /* storage blocked: intro simply shows on each load */ }
+  const showIntroOnOpen = !requestedInfoPage && !skipIntroOnce;
+  if (showIntroOnOpen) state.view = "intro";
   let progress = readJson(progressKey, {});
   let selectionProgress = readJson(selectionProgressKey, {});
   let premiumUnlocked = readJson(unlockKey, false);
@@ -94,7 +104,7 @@
   let activeUtterance = null;
   let lastScreenName = "";
   let introGradeChosen = false;
-  let cinemaStage = state.filmSeen ? "done" : "poster"; // kid film first time only; Replay button replays it
+  let cinemaStage = showIntroOnOpen ? "poster" : "done"; // kid film on every open; Skip/Replay kept
   let cinemaTimer = null;
   let cinemaAudio = null;
   let introPreviewTrack = "";
@@ -861,6 +871,11 @@
 
 
 
+  function reloadWithoutIntro() {
+    try { sessionStorage.setItem("passagePathSkipIntroOnce", "1"); } catch (e) { /* see showIntroOnOpen */ }
+    window.location.reload();
+  }
+
   function stopCinema() {
     if (cinemaTimer) { clearTimeout(cinemaTimer); cinemaTimer = null; }
     const video = document.querySelector(".cinema-video");
@@ -878,7 +893,7 @@
   function loadIntroFilm(done) {
     if (window.PP_INTRO_FILM) { done(); return; }
     const script = document.createElement("script");
-    script.src = "data/intro-film.js?v=v135";
+    script.src = "data/intro-film.js?v=v136";
     script.onload = done;
     script.onerror = () => { showToast("Intro film could not load"); endCinema(); };
     document.body.appendChild(script);
@@ -2286,7 +2301,7 @@
 
     if (action === "intro-home") {
       closeModal(); closeSheet();
-      cinemaStage = "done"; // film is first-time only; chooser opens straight away
+      cinemaStage = "done"; // within a session, chooser opens straight away; Replay still available
       state.view = "intro";
       saveState(); stopSpeech(false);
       render({ direction: "pop" });
@@ -2355,7 +2370,7 @@
       stopSpeech(false);
       const needGroup = (track === "grammar" || track === "spelling") ? "gs" : (track === "skills" ? "skills" : "selections");
       if (window.PP_LOADED && (window.PP_LOADED.grade !== state.grade || window.PP_LOADED.group !== needGroup)) {
-        window.location.reload();
+        reloadWithoutIntro();
         return;
       }
       if (track === "skills") {
@@ -2383,7 +2398,7 @@
     if (action === "track") {
       state.track = ["selections","grammar","spelling"].includes(actionButton.dataset.track) ? actionButton.dataset.track : "skills";
       const needGroup = (state.track === "grammar" || state.track === "spelling") ? "gs" : (state.track === "skills" ? "skills" : "selections");
-      if (window.PP_LOADED && window.PP_LOADED.group !== needGroup) { state.view = "dashboard"; saveState(); window.location.reload(); return; }
+      if (window.PP_LOADED && window.PP_LOADED.group !== needGroup) { state.view = "dashboard"; saveState(); reloadWithoutIntro(); return; }
       if ((state.track === "grammar" || state.track === "spelling")) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
       if (state.track === "skills") {
         state.skillId = (skillsForGrade(state.grade).find((skill) => skill.skill_id === state.skillId) || firstSkillForGrade(state.grade))?.skill_id || state.skillId;
@@ -2410,7 +2425,7 @@
       closeSheet();
       saveState();
       stopSpeech(false);
-      if (window.PP_LOADED && window.PP_LOADED.grade !== grade) { window.location.reload(); return; }
+      if (window.PP_LOADED && window.PP_LOADED.grade !== grade) { reloadWithoutIntro(); return; }
       render({ direction: "fade" });
       return;
     }
