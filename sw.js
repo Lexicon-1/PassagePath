@@ -1,12 +1,12 @@
-const CACHE_NAME = "passage-path-v139";
+const CACHE_NAME = "passage-path-v140";
 // Into Reading data/*.js is lazy-loaded per syllabus/grade/track and
 // runtime-cached on first use; it is deliberately NOT in APP_SHELL.
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=v139",
-  "./loader.js?v=v139",
-  "./app.js?v=v139",
+  "./styles.css?v=v140",
+  "./loader.js?v=v140",
+  "./app.js?v=v140",
   "./manifest.webmanifest",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
