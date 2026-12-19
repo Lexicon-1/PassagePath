@@ -3778,3 +3778,19 @@ summary:focus-visible {
   .question-action-bar .nav-button { padding: 10px 10px; font-size: 14px; }
   .question-action-bar span { font-size: 12px; }
 }
+
+/* v130 tab sweep (Ahmad): every tab 3D, coloured, distinct per track,
+   harmonious with grade colours G1 rose G2 amber G3 emerald G4 sky G5 violet. */
+.track-tab.grammar{--tab-color:#9333ea;--tab-color-2:#c026d3;--tab-soft:#faf5ff;--tab-soft-2:#f3e8ff;--tab-border:#d8b4fe;--tab-edge:#6b21a8;--tab-shadow:rgba(147,51,234,.35)}
+.track-tab.spelling{--tab-color:#ea580c;--tab-color-2:#f59e0b;--tab-soft:#fff7ed;--tab-soft-2:#ffedd5;--tab-border:#fdba74;--tab-edge:#9a3412;--tab-shadow:rgba(234,88,12,.35)}
+.grammar-mark{--badge-color:#9333ea;--badge-color-2:#c026d3;--badge-edge:#6b21a8}
+.spelling-mark{--badge-color:#ea580c;--badge-color-2:#f59e0b;--badge-edge:#9a3412}
+.category-grammar{background:linear-gradient(180deg,#a855f7,#7e22ce)}
+.category-spelling{background:linear-gradient(180deg,#f97316,#c2410c)}
+/* Cards, pills, chips, badges and level cards match the current grade */
+.dashboard-shell .mini-card,.dashboard-shell .selection-app-card,.dashboard-shell .skill-app-card{--card-edge:color-mix(in srgb,var(--grade-color,#0f766e) 55%,#17212b);border:1.5px solid var(--grade-border,var(--border));background:linear-gradient(160deg,#fff,var(--grade-soft,#f4f8f7))}
+.dashboard-shell .status-pill.ready,.dashboard-shell .badge.free{background:linear-gradient(135deg,var(--grade-color,#059669),var(--grade-color-2,#14b8a6));color:#fff}
+.dashboard-shell .metric-chip,.dashboard-shell .hero-stats span{border:1.5px solid var(--grade-border,var(--border));background:linear-gradient(135deg,var(--grade-soft,#fff),var(--grade-soft-2,#eef2f7));color:var(--grade-color,var(--ink));box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 3px 0 color-mix(in srgb,var(--grade-color,#0f766e) 45%,#17212b),0 8px 14px rgba(23,33,43,.12)}
+.level-card.active{--tab-edge:color-mix(in srgb,var(--grade-color,#059669) 62%,#17212b);background:linear-gradient(135deg,var(--grade-soft,#ecfdf5),var(--grade-soft-2,#d1fae5))}
+.grade-button,.track-tab,.selection-mode-tabs button,.category-tab,.status-pill,.badge,.grade-chip{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -3px 0 rgba(23,33,43,.16),0 5px 0 var(--tab-edge,rgba(23,33,43,.25)),0 14px 22px rgba(23,33,43,.16)}
+.track-tab:active,.grade-button:not(:disabled):active{transform:translateY(3px);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 1px 0 var(--tab-edge),0 5px 10px rgba(23,33,43,.14)}

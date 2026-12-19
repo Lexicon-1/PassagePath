@@ -36,6 +36,19 @@
   const stopAudioBtn = document.getElementById("stopAudioBtn");
 
   const skillPackages = (readingSkillsData.skills || []).filter((skill) => skill && Array.isArray(skill.units));
+  skillPackages.forEach((skill) => {
+    const groups = [...(skill.units || []), ...(skill.standardized_test ? [skill.standardized_test] : [])];
+    groups.forEach((group) => {
+      const flat = group.questions || [];
+      (group.passages || []).forEach((passage, pi) => {
+        passage.passage_text = passage.passage_text || passage.text || "";
+        passage.passage_read_aloud = passage.passage_read_aloud || passage.passage_text;
+        if (!passage.questions?.length) passage.questions = flat.filter((q) => q.passage_id === passage.passage_id);
+        if (!passage.questions?.length) passage.questions = flat.slice(pi * 5, pi * 5 + 5);
+        passage.questions.forEach((q) => { q.item_id = q.item_id || q.question_id; q.text_evidence = q.text_evidence || q.evidence || ""; q.excerpt = q.excerpt || ""; });
+      });
+    });
+  });
   const selections = selectionsData.selections || [];
 
   if (!skillPackages.length && !selections.length) {
@@ -139,7 +152,7 @@
       track: ["skills","grammar","spelling"].includes(value?.track) && true ? value.track : "selections",
       skillId: gradeSkill?.skill_id || defaultSkillId,
       view: requestedView === "practice" || requestedView === "selection" || requestedView === "info" ? requestedView : "dashboard",
-      level: Math.min(10, Math.max(1, Number(value?.level) || 1)),
+      level: Math.min(11, Math.max(1, Number(value?.level) || 1)),
       passage: Math.max(0, Number(value?.passage) || 0),
       skillQuestionIndex: Math.max(0, Number(value?.skillQuestionIndex) || 0),
       selectionId: requestedSelection?.selection_id || gradeSelection,
@@ -276,7 +289,13 @@
   }
 
   function currentSkillLevels() {
-    return currentSkillPackage()?.units || [];
+    const skill = currentSkillPackage();
+    if (!skill) return [];
+    const units = [...(skill.units || [])];
+    if (skill.standardized_test?.passages?.length && !units.some((u) => u.level === 11)) {
+      units.push({ unit_id: `${skill.skill_id}-standardized`, grade: skill.grade, skill: skill.skill, level: 11, level_name: "Standardized Test", item_count: 50, passage_count: skill.standardized_test.passages.length, passages: skill.standardized_test.passages });
+    }
+    return units;
   }
 
   function currentUnit() {
@@ -473,6 +492,7 @@
   }
 
   function isLevelUnlocked(level) {
+    if (Number(level) === 11) return true;
     return canAccessSkillLevel(level);
   }
 
@@ -833,7 +853,7 @@
     const currentPercent = usingSkills ? percent(skillStats.answered, skillStats.total) : selectionCompletionPercent(state.grade);
     const unitLabel = usingSkills ? "skills" : "selections";
     return `
-      <section class="dashboard-shell app-home">
+      <section class="dashboard-shell app-home grade-${state.grade}">
         <section class="hero-band app-home-summary">
           <div class="hero-copy">
             <span class="kicker">Grade ${state.grade} Reading Studio</span>
@@ -1349,12 +1369,12 @@
         const locked = unlocked ? "" : " locked";
         const complete = stats.total && stats.answered === stats.total ? " complete" : "";
         const badgeClass = unit.level <= 3 || unlocked ? "free" : "locked";
-        const badgeText = unit.level <= 3 ? "Free" : unlocked ? "Open" : "Locked";
+        const badgeText = unit.level === 11 ? "Test" : unit.level <= 3 ? "Free" : unlocked ? "Open" : "Locked";
         return `
           <button class="level-card${active}${locked}${complete}" type="button" data-action="level" data-level="${unit.level}">
-            <span class="level-number">${unit.level}</span>
+            <span class="level-number">${unit.level === 11 ? "ST" : unit.level}</span>
             <span>
-              <span class="level-title">Level ${unit.level}</span>
+              <span class="level-title">${unit.level === 11 ? "Standardized Test" : `Level ${unit.level}`}</span>
               <span class="level-meta">${stats.answered}/${stats.total} answered - ${stats.correct} correct</span>
             </span>
             <span class="badge ${badgeClass}">${badgeText}</span>
@@ -1382,7 +1402,7 @@
           <button class="back-button" type="button" data-action="dashboard">Home</button>
           <div>
             <p class="practice-kicker">${escapeHtml(skill?.skill || "Reading Skill")}</p>
-            <h2>Level ${unit.level}</h2>
+            <h2>${unit.level === 11 ? "Standardized Test" : `Level ${unit.level}`}</h2>
             <div class="practice-meta">${unit.level_name || "Reading Skill Practice"} - Question ${index + 1} of ${items.length}</div>
           </div>
           <button class="listen-button mobile-level-button" type="button" data-action="skill-level-sheet">Levels</button>
@@ -1423,7 +1443,7 @@
       <div class="practice-header">
         <div>
           <p class="practice-kicker">${escapeHtml(skill?.skill || "Reading Skill")}</p>
-          <h2>Level ${unit.level}</h2>
+          <h2>${unit.level === 11 ? "Standardized Test" : `Level ${unit.level}`}</h2>
           <div class="practice-meta">${unit.level_name || "Reading Skill Practice"} - Premium level</div>
         </div>
         <button class="listen-button mobile-level-button" type="button" data-action="skill-level-sheet">Levels</button>
@@ -2284,7 +2304,7 @@
 
     if (action === "start-selection-level") {
       const selection = currentSelection();
-      const level = Math.min(10, Math.max(1, Number(actionButton.dataset.level) || 1));
+      const level = Math.min(11, Math.max(1, Number(actionButton.dataset.level) || 1));
       if (!canAccessSelectionLevel(selection, level)) {
         showPurchaseSheet(selection, level);
         return;
@@ -2304,7 +2324,7 @@
 
     if (action === "locked-selection-level") {
       const selection = currentSelection();
-      const level = Math.min(10, Math.max(1, Number(actionButton.dataset.level) || 1));
+      const level = Math.min(11, Math.max(1, Number(actionButton.dataset.level) || 1));
       showPurchaseSheet(selection, level);
       return;
     }
