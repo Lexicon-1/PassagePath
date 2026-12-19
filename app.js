@@ -59,7 +59,9 @@
   const defaultSkillId = skillPackages.find((skill) => Number(skill.grade) === defaultGrade)?.skill_id || skillPackages[0]?.skill_id || "";
   const defaultSelectionId = selections.find((selection) => selection.grade === defaultGrade)?.selection_id || selections[0]?.selection_id || "";
   const defaultState = {
-    view: "dashboard",
+    view: "intro",
+    syllabus: "myview",
+    introDone: false,
     grade: defaultGrade,
     track: "selections",
     skillId: defaultSkillId,
@@ -151,7 +153,9 @@
       grade,
       track: ["skills","grammar","spelling"].includes(value?.track) && true ? value.track : "selections",
       skillId: gradeSkill?.skill_id || defaultSkillId,
-      view: requestedView === "practice" || requestedView === "selection" || requestedView === "info" ? requestedView : "dashboard",
+      syllabus: "myview",
+      introDone: value?.introDone === true,
+      view: requestedView === "practice" || requestedView === "selection" || requestedView === "info" || requestedView === "intro" ? requestedView : (value?.introDone === true ? "dashboard" : "intro"),
       level: Math.min(11, Math.max(1, Number(value?.level) || 1)),
       passage: Math.max(0, Number(value?.passage) || 0),
       skillQuestionIndex: Math.max(0, Number(value?.skillQuestionIndex) || 0),
@@ -818,7 +822,7 @@
   }
 
   function render(options = {}) {
-    const screenName = state.view === "practice" ? "practice" : state.view === "selection" ? "selection" : state.view === "info" ? "info" : "home";
+    const screenName = state.view === "practice" ? "practice" : state.view === "selection" ? "selection" : state.view === "info" ? "info" : state.view === "intro" ? "intro" : "home";
     const direction = options.direction || (lastScreenName && lastScreenName !== screenName ? "push" : "fade");
     const screenHtml = screenName === "practice"
       ? renderPracticeShell()
@@ -826,7 +830,9 @@
         ? renderSelectionShell()
         : screenName === "info"
           ? renderInfoScreen()
-          : renderDashboard();
+          : screenName === "intro"
+            ? renderIntro()
+            : renderDashboard();
 
     appRoot.innerHTML = `
       <div class="screen-container" data-screen-container>
@@ -843,6 +849,55 @@
     state = normalizeState(state);
     saveState();
     if (options.render !== false) render(options);
+  }
+
+
+  function renderIntro() {
+    const tracks = [
+      { id: "selections", cls: "reading", icon: "📖", title: "Reading Passages", meta: "Weekly selections · Vocabulary → First Read → Close Read" },
+      { id: "skills", cls: "skills", icon: "🧭", title: "Reading Skills", meta: "Main idea, inference, evidence & more — level by level" },
+      { id: "grammar", cls: "grammar", icon: "🧩", title: "Grammar", meta: "Apply the week's lesson in new sentences" },
+      { id: "spelling", cls: "spelling", icon: "🔤", title: "Spelling", meta: "Exact book words · listen, choose, master" },
+    ];
+    return `
+      <section class="intro-shell">
+        <div class="intro-logo">Passage<span>Path</span></div>
+        <p class="intro-tag">Reading • Skills • Grammar • Spelling — one path, step by step.</p>
+        <p class="intro-story">A travelling word, building stone by stone. Mistakes mended with gold.</p>
+
+        <h2 class="intro-step">1 · Choose your syllabus</h2>
+        <button class="intro-card intro-myview selected" type="button" data-action="intro-syllabus" data-syllabus="myview" aria-pressed="true">
+          <span class="intro-badge">LIVE</span><b>Savvas myView Literacy</b>
+          <small>Grades 1–5 · weekly selections, skills, grammar &amp; spelling</small>
+        </button>
+        <button class="intro-card intro-soon" type="button" data-action="intro-soon" data-name="HMH Into Reading">
+          <span class="intro-badge">SOON</span><b>HMH Into Reading</b>
+          <small>Same four tracks, built grade by grade</small>
+        </button>
+        <button class="intro-card intro-obelas" type="button" data-action="intro-soon" data-name="Obelas">
+          <span class="intro-badge">SOON</span><b>Obelas</b>
+          <small>Same four tracks, built grade by grade</small>
+        </button>
+
+        <h2 class="intro-step">2 · Choose your grade</h2>
+        <div class="intro-grades" role="group" aria-label="Choose grade">
+          ${[1, 2, 3, 4, 5].map((grade) => `
+            <button class="intro-grade intro-g${grade}${grade === state.grade ? " selected" : ""}" type="button"
+              data-action="intro-grade" data-grade="${grade}" aria-pressed="${grade === state.grade}">G${grade}</button>`).join("")}
+        </div>
+
+        <h2 class="intro-step">3 · Choose your track</h2>
+        <div class="intro-tracks">
+          ${tracks.map((track) => `
+            <button class="intro-track intro-${track.cls}" type="button" data-action="intro-track" data-track="${track.id}">
+              <span class="intro-ico" aria-hidden="true">${track.icon}</span>
+              <b>${track.title}</b><small>${track.meta}</small>
+            </button>`).join("")}
+        </div>
+        <p class="intro-chosen">Your path: Savvas myView → Grade ${state.grade} → choose a track to start.</p>
+        ${renderSecondaryFooter()}
+      </section>
+    `;
   }
 
   function renderDashboard() {
@@ -877,6 +932,7 @@
           <div>
             <div class="section-label">Current Grade</div>
             <button class="grade-chip grade-${state.grade}" type="button" data-action="grade-sheet">Grade ${state.grade}<span aria-hidden="true"></span></button>
+            <button class="intro-change-path" type="button" data-action="intro-home">Syllabus · Grade · Track</button>
           </div>
           <div class="grade-list" role="group" aria-label="Choose grade">
             ${[1, 2, 3, 4, 5].map((grade) => renderGradeButton(grade)).join("")}
@@ -2130,6 +2186,68 @@
       return;
     }
 
+
+    if (action === "intro-home") {
+      closeModal(); closeSheet();
+      state.view = "intro";
+      saveState(); stopSpeech(false);
+      render({ direction: "pop" });
+      return;
+    }
+
+    if (action === "intro-syllabus") {
+      state.syllabus = "myview";
+      saveState();
+      showToast("Savvas myView Literacy selected");
+      return;
+    }
+
+    if (action === "intro-soon") {
+      showToast(`${actionButton.dataset.name || "This syllabus"} is coming soon`);
+      return;
+    }
+
+    if (action === "intro-grade") {
+      const grade = Number(actionButton.dataset.grade);
+      if (!liveGrades.includes(grade)) return;
+      state.grade = grade;
+      saveState();
+      render({ direction: "fade" });
+      return;
+    }
+
+    if (action === "intro-track") {
+      const track = ["selections", "skills", "grammar", "spelling"].includes(actionButton.dataset.track)
+        ? actionButton.dataset.track : "selections";
+      state.syllabus = "myview";
+      state.track = track;
+      state.introDone = true;
+      state.view = "dashboard";
+      state.selectionMode = "level";
+      state.selectionLevel = 1;
+      state.selectionStage = "detail";
+      state.selectionQuestionIndex = 0;
+      state.level = 1;
+      state.passage = 0;
+      state.skillQuestionIndex = 0;
+      saveState();
+      stopSpeech(false);
+      const needGroup = (track === "grammar" || track === "spelling") ? "gs" : (track === "skills" ? "skills" : "selections");
+      if (window.PP_LOADED && (window.PP_LOADED.grade !== state.grade || window.PP_LOADED.group !== needGroup)) {
+        window.location.reload();
+        return;
+      }
+      if (track === "skills") {
+        state.skillId = firstSkillForGrade(state.grade)?.skill_id || state.skillId;
+      } else {
+        const first = currentGradeSelections()[0];
+        if (first) state.selectionId = first.selection_id;
+      }
+      saveState();
+      render({ direction: "push" });
+      return;
+    }
+
     if (action === "dashboard") {
       closeModal();
       closeSheet();
@@ -2143,7 +2261,7 @@
 
     if (action === "track") {
       state.track = ["selections","grammar","spelling"].includes(actionButton.dataset.track) ? actionButton.dataset.track : "skills";
-      const needGroup = (state.track === "grammar" || state.track === "spelling") ? "gs" : (state.track === "skills" && state.grade >= 3 ? "skills" : "selections");
+      const needGroup = (state.track === "grammar" || state.track === "spelling") ? "gs" : (state.track === "skills" ? "skills" : "selections");
       if (window.PP_LOADED && window.PP_LOADED.group !== needGroup) { state.view = "dashboard"; saveState(); window.location.reload(); return; }
       if ((state.track === "grammar" || state.track === "spelling")) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
       if (state.track === "skills") {
