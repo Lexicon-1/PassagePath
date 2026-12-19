@@ -14,7 +14,7 @@
   "excerpt": "The musicians practiced, the mask makers carved their masks in secret, and everywhere the children watched the preparations in wonder."
  },
  "g3-u1-w3-cocoliso-l01-q001": {
-  "stem": "What does Alejandro dreams of doing one day?",
+  "stem": "What does Alejandro dream of doing one day?",
   "excerpt": "Alejandro dreams of flying. He dreams of being an airplane pilot.",
   "vocab_word": "dreams"
  },
@@ -59,7 +59,7 @@
   "vocab_word": "dreams"
  },
  "g3-u1-w3-cocoliso-l10-q002": {
-  "stem": "How does Alejandro's dreams grow at the end?",
+  "stem": "How do Alejandro's dreams grow at the end?",
   "excerpt": "Alejandro dreams of flying. He dreams of being an airplane pilot. \u201cI still want to be a pilot. But I also want to be a scientist, just like Dr. Fernanda.\u201d",
   "vocab_word": "dreams"
  },

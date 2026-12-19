@@ -602,7 +602,16 @@
 
   function cleanSpeechText(text) {
     return String(text || "")
-      .replace(/_+/g, " blank ")
+      // End-mark blank glued to a word ("playground___"): drop it, say the sentence.
+      .replace(/([A-Za-z])_{2,}(?=[\s.!?,;:]|$)/g, "$1")
+      // Standalone sentence blank ("The cat ___ on the mat."): "blank", once.
+      .replace(/(^|[\s"\u201c(])_+(?=[\s"\u201d.,!?;:) ]|$)/g, "$1 blank ")
+      // Any remaining letter+underscore pattern token ("m_t", "_s", "tagg___")
+      // is a word pattern, never "m blank t": say "the word" as a safety net.
+      // (Spelling completion items are handled properly in questionSpeechText.)
+      .replace(/(^|[^A-Za-z'])_*[A-Za-z][A-Za-z']*_+[A-Za-z']*(?![A-Za-z'])/g, "$1 the word ")
+      .replace(/(^|[^A-Za-z'])_+[A-Za-z][A-Za-z']*(?![A-Za-z'])/g, "$1 the word ")
+      .replace(/_+/g, " ")
       .replace(/\//g, " or ")
       .replace(/[*#~^=<>\[\]{}|\\`]/g, " ")
       .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
@@ -627,7 +636,15 @@
       return;
     }
     const segments = (Array.isArray(text) ? text : [text])
-      .map((part) => cleanSpeechText(part)).filter(Boolean);
+      .flatMap((part) => {
+        const cleaned = cleanSpeechText(part);
+        // Split long passages into sentences: some browsers cut off a
+        // single very long utterance part-way through.
+        return cleaned.length > 180
+          ? (cleaned.match(/[^.!?]+[.!?]+/g) || [cleaned]).map((part) => part.trim()).filter(Boolean)
+          : [cleaned];
+      })
+      .filter(Boolean);
     if (!segments.length) return;
     const token = ++speechQueueToken;
     window.speechSynthesis.cancel();
@@ -644,7 +661,11 @@
       utterance.pitch = options.pitch || 1;
       index += 1;
       utterance.onend = () => { speechPauseTimer = setTimeout(speakNext, pauseMs); };
-      utterance.onerror = () => { if (token === speechQueueToken) setAudioActive(false); };
+      utterance.onerror = () => {
+        if (token !== speechQueueToken) return;
+        if (index >= segments.length) setAudioActive(false);
+        else speechPauseTimer = setTimeout(speakNext, pauseMs);
+      };
       activeUtterance = utterance;
       window.speechSynthesis.speak(utterance);
     };
@@ -662,11 +683,86 @@
     speak(line, { quiet: true, rateExtra: 0.12, pitch: correct ? 1.15 : 0.95 });
   }
 
+  // A missing-letter completion pattern is a token mixing letters and
+  // underscores ("m_t", "_s", "tagg___", "perspe__ive"). A standalone "___"
+  // is a sentence blank, not a pattern.
+  function missingLetterPattern(question) {
+    const text = `${question.excerpt || ""} ${question.stem || ""}`;
+    for (const token of text.split(/\s+/)) {
+      const core = token.replace(/^[^A-Za-z_']+|[^A-Za-z_']+$/g, "");
+      if (core.includes("_") && /[A-Za-z]_|_[A-Za-z]/.test(core)) return core;
+    }
+    return "";
+  }
+
+  function completionSentence(question, wholeWord) {
+    // Prefer a real sentence with a standalone blank (stem first, then the
+    // excerpt sentence before "Word pattern:"), with the whole word put back.
+    const candidates = [
+      ...((question.stem || "").match(/[^.?!]+[.?!]+/g) || [question.stem || ""]),
+      (question.excerpt || "").split(/Word pattern:/i)[0].trim(),
+    ];
+    for (const candidate of candidates) {
+      if (/word pattern/i.test(candidate)) continue;
+      if (/(^|\s)___+(\s|[.,!?;:]|$)/.test(candidate)) {
+        return candidate.trim().replace(/___+/g, wholeWord).replace(/\s+([.,!?;:])/g, "$1");
+      }
+    }
+    return "";
+  }
+
+  function spellingSpeechText(question) {
+    const pattern = missingLetterPattern(question);
+    if (pattern) {
+      // Whole word: target_word is authoritative (present on every spelling
+      // item in the shipped data); fall back to pattern + correct choice.
+      const correct = String(question.choices?.[question.correct_choice] || "");
+      const wholeWord = String(question.target_word || "").trim()
+        || (/^[A-Za-z']+$/.test(correct) ? pattern.replace(/_+/, correct) : "");
+      const instruction = correct.length > 1
+        ? "Which letters complete the word?"
+        : "Which letter completes the word?";
+      if (!wholeWord) {
+        const sentence = completionSentence(question, "blank");
+        return ["Listen carefully.", sentence, instruction].filter(Boolean);
+      }
+      const sentence = completionSentence(question, wholeWord);
+      const gloss = (question.excerpt || "").match(/\(([^)]+)\)\s*$/)?.[1];
+      // Abbreviations (Rd., wt., vs.) are read unpredictably on their own:
+      // hear them inside their sentence only.
+      if (/\.$/.test(wholeWord) && sentence) {
+        return ["Listen to the sentence.", sentence, "Which letter completes the abbreviation?"];
+      }
+      // Hear the whole word, then the word in its sentence (or its meaning
+      // clue), then the task, then the word again. The pattern itself and
+      // the letter choices are never read aloud.
+      return [
+        "Listen to the word.",
+        wholeWord,
+        sentence || (gloss ? `It means: ${gloss}.` : ""),
+        instruction,
+        wholeWord,
+      ].filter(Boolean);
+    }
+    // Other spelling items: read the sentence/instruction (a standalone
+    // blank is spoken once, by cleanSpeechText) but never the choices:
+    // misspellings read aloud either sound like the correct word (giving
+    // the answer away) or sound like nonsense. Same rule as audio_prompt.
+    const parts = [];
+    if (question.excerpt) parts.push(question.excerpt);
+    if (question.stem) parts.push(question.stem);
+    parts.push("Look at the choices. Tap the correctly spelled word.");
+    return parts;
+  }
+
   function questionSpeechText(question) {
     // Listen-and-spell: target word spoken only (audio_prompt, never displayed);
     // choices not read, as misspellings sound the same. Slow, with pauses.
     if (question.audio_prompt) {
       return question.audio_prompt.split(/\.\.\.|\./).map((part) => part.trim()).filter(Boolean);
+    }
+    if (question.category === "spelling") {
+      return spellingSpeechText(question);
     }
     const parts = [];
     if (question.excerpt) parts.push(question.excerpt);
@@ -674,7 +770,13 @@
     const letters = ["A", "B", "C", "D"].filter((letter) => question.choices?.[letter]);
     if (letters.length) {
       parts.push("Now listen to the choices.");
-      letters.forEach((letter) => parts.push(question.choices[letter])); // no A/B/C/D spoken; pause between choices
+      // No A/B/C/D spoken; pause between choices. Punctuation-only choices
+      // (end-mark items) are named, as TTS would otherwise swallow them.
+      const PUNCT_NAMES = { "!": "exclamation mark", "?": "question mark", ".": "period", ",": "comma", ";": "semicolon" };
+      letters.forEach((letter) => {
+        const choice = String(question.choices[letter]).trim();
+        parts.push(PUNCT_NAMES[choice] || choice);
+      });
     }
     return parts;
   }
@@ -2327,7 +2429,12 @@
   });
 
   if ("speechSynthesis" in window) {
-    window.speechSynthesis.onvoiceschanged = () => render({ direction: "fade" });
+    let voicesRendered = false;
+    window.speechSynthesis.onvoiceschanged = () => {
+      if (voicesRendered || activeUtterance) return;
+      voicesRendered = true;
+      render({ direction: "fade" });
+    };
   }
 
   document.addEventListener("keydown", (event) => {
