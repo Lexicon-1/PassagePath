@@ -57,13 +57,13 @@
   // the proven player (levels, Listen, Back/Next under choices, feedback,
   // review grid, standardized test) is reused unchanged.
   const INTO_COMING_READING = [
-    { module: 2, week: 0, code: "M2", title: "Module 2 — Reading", meta: "Coming soon · myBook not yet added" },
-    { module: 4, week: 0, code: "M4", title: "Module 4 — Reading", meta: "Coming soon · myBook not yet added" },
-    { module: 5, week: 1, code: "M5·W1", title: "Module 5 · Week 1 — Blackout", meta: "Coming soon · text not yet added" },
-    { module: 5, week: 3, code: "M5·W3", title: "Module 5 · Week 3 — Waiting Is Not Easy!", meta: "Coming soon · text not yet added" },
-    { module: 9, week: 0, code: "M9", title: "Module 9 — Reading", meta: "Coming soon · myBook not yet added" },
-    { module: 11, week: 0, code: "M11", title: "Module 11 — Reading", meta: "Coming soon · myBook not yet added" },
-    { module: 12, week: 0, code: "M12", title: "Module 12 — Reading", meta: "Coming soon · myBook not yet added" },
+    { module: 2, week: 0, code: "M2", title: "Module 2 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
+    { module: 4, week: 0, code: "M4", title: "Module 4 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
+    { module: 5, week: 1, code: "M5·W1", title: "Blackout — Lesson", meta: "Coming soon · Module 5 lesson not yet added" },
+    { module: 5, week: 3, code: "M5·W3", title: "Waiting Is Not Easy! — Lesson", meta: "Coming soon · Module 5 lesson not yet added" },
+    { module: 9, week: 0, code: "M9", title: "Module 9 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
+    { module: 11, week: 0, code: "M11", title: "Module 11 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
+    { module: 12, week: 0, code: "M12", title: "Module 12 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
   ];
   function intoSetsOf(globalValue) {
     if (Array.isArray(globalValue)) return globalValue;
@@ -1060,7 +1060,7 @@
         sample: "Listen to the word in your head: mat.", q: "Which choice spells the word correctly?", choices: ["matt", "mat", "nat"], answer: 1 },
     ];
     if (isInto()) {
-      tracks[0].meta = "Modules & weeks · Vocabulary → First Read → Close Read";
+      tracks[0].meta = "Lessons · Vocabulary → First Read → Close Read";
       tracks[1].meta = "Coming soon for Into Reading";
       tracks[1].soon = true;
       tracks[2].meta = "Grammar by topic, applied in new sentences";
@@ -1140,7 +1140,7 @@
     const usingSkills = state.track === "skills" && !isInto();
     const stats = usingSkills ? skillStats : selectionGradeStatsValue;
     const currentPercent = usingSkills ? percent(skillStats.answered, skillStats.total) : selectionCompletionPercent(state.grade);
-    const unitLabel = usingSkills ? "skills" : isInto() && state.track === "grammar" ? "topics" : isInto() && state.track === "spelling" ? "weeks" : "selections";
+    const unitLabel = usingSkills ? "skills" : isInto() ? "lessons" : state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections";
     return `
       <section class="dashboard-shell app-home grade-${state.grade}">
         <section class="hero-band app-home-summary">
@@ -1327,13 +1327,13 @@
         </div>
         <h3>Grade ${state.grade} ${state.track === "grammar" ? "Grammar" : state.track === "spelling" ? "Spelling" : "Selection"} Assessments</h3>
         <p>${selection ? (isInto()
-          ? state.track === "grammar" ? "HMH Into Reading grammar by topic — labelled by topic, not by week — with leveled practice and standardized tests."
-            : state.track === "spelling" ? "HMH Into Reading spelling by module and week, from the exact weekly word lists, with leveled practice and standardized tests."
-            : "HMH Into Reading by module and week, with leveled practice and standardized tests. Modules still being added are marked Coming Soon."
+          ? state.track === "grammar" ? "HMH Into Reading grammar lessons by topic, with leveled practice and standardized tests."
+            : state.track === "spelling" ? "HMH Into Reading spelling lessons from the exact word lists, with leveled practice and standardized tests."
+            : "HMH Into Reading reading lessons, one lesson for each text, with leveled practice and standardized tests. Lessons still being added are marked Coming Soon."
           : `${escapeHtml(selection.curriculum)} selections by unit and week, with leveled practice and standardized tests.`) : "Publisher stories, paired passages, vocabulary, and spelling-linked reading checks."}</p>
         ${selection ? `
           <div class="module-metrics">
-            <span>${gradeSelections.length} ${isInto() && state.track === "grammar" ? "topics" : state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
+            <span>${gradeSelections.length} ${isInto() || state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
             <span>${formatNumber(stats.total)} questions</span>
             <span>${stats.answered}/${stats.total} answered</span>
           </div>
@@ -1357,15 +1357,17 @@
 
   function selectionPlaceLabel(selection) {
     if (selection.syllabus === "into") {
-      if (selection.track === "grammar") return selection.topic ? `Grammar Topic · ${selection.topic}` : "Grammar Topic";
-      return `Module ${selection.module}${selection.week ? ` - Week ${selection.week}` : ""}`;
+      if (selection.lesson_number) return `Lesson ${selection.lesson_number} · Module ${selection.module || ""}`.trim();
+      if (selection.track === "grammar") return selection.topic ? `Grammar Lesson · ${selection.topic}` : "Grammar Lesson";
+      return `Module ${selection.module} · Lesson${selection.lesson ? ` ${selection.lesson}` : ""}`;
     }
     return `Unit ${selection.unit} - Week ${selection.week}`;
   }
   function selectionCodeLabel(selection) {
     if (selection.syllabus === "into") {
+      if (selection.lesson_number) return `L${selection.lesson_number}`;
       if (selection.track === "grammar") return "GR";
-      return selection.week ? `M${selection.module}·W${selection.week}` : `M${selection.module}`;
+      return `M${selection.module}·L${selection.lesson || 1}`;
     }
     return `W${selection.week}`;
   }
