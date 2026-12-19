@@ -3920,3 +3920,11 @@ summary:focus-visible {
 .cinema-kid .cinema-sound{top:auto;bottom:9.5%}
 .cinema-kid .cinema-skip{z-index:5}
 @media (prefers-reduced-motion: reduce){.cinema-kid .cinema-play{animation:none}}
+
+/* v137 Into Reading: live Grade 1 card, Soon grades, topic codes */
+.intro-into{background:linear-gradient(135deg,#f59e0b,#e11d63)}
+.intro-into.selected{outline:3px solid #fde68a;outline-offset:2px}
+.intro-grade-soon{opacity:.45;filter:grayscale(.55)}
+.intro-grade-soon small{display:block;font-size:9px;letter-spacing:1px}
+.grade-button.grade-soon{opacity:.55;filter:grayscale(.5)}
+.intro-track .intro-badge{float:none;vertical-align:2px;font-size:10px;padding:2px 8px}
