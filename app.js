@@ -92,6 +92,9 @@
   let pendingPurchase = readJson(pendingPurchaseKey, null);
   let activeUtterance = null;
   let lastScreenName = "";
+  let introGradeChosen = false;
+  let introPreviewTrack = "";
+  let introSampleAnswered = "";
   let lastFocusedElement = null;
   let toastTimer = null;
   let swipeStart = null;
@@ -854,22 +857,35 @@
 
   function renderIntro() {
     const tracks = [
-      { id: "selections", cls: "reading", icon: "📖", title: "Reading Passages", meta: "Weekly selections · Vocabulary → First Read → Close Read" },
-      { id: "skills", cls: "skills", icon: "🧭", title: "Reading Skills", meta: "Main idea, inference, evidence & more — level by level" },
-      { id: "grammar", cls: "grammar", icon: "🧩", title: "Grammar", meta: "Apply the week's lesson in new sentences" },
-      { id: "spelling", cls: "spelling", icon: "🔤", title: "Spelling", meta: "Exact book words · listen, choose, master" },
+      { id: "selections", cls: "reading", icon: "📖", title: "Reading Passages", meta: "Weekly selections · Vocabulary → First Read → Close Read",
+        sample: "Mina found a small key under the mat. She smiled and ran to the door.", q: "Where did Mina find the key?", choices: ["Under the mat", "In a tree", "On a boat"], answer: 0 },
+      { id: "skills", cls: "skills", icon: "🧭", title: "Reading Skills", meta: "Main idea, inference, evidence & more — level by level",
+        sample: "Bees visit flowers. They carry pollen from flower to flower, helping new plants grow.", q: "What is the main idea?", choices: ["Bees help plants grow", "Bees sleep all day", "Flowers are boats"], answer: 0 },
+      { id: "grammar", cls: "grammar", icon: "🧩", title: "Grammar", meta: "Apply the week's lesson in new sentences",
+        sample: "The happy dog runs in the park.", q: "Which word names an animal?", choices: ["happy", "dog", "runs"], answer: 1 },
+      { id: "spelling", cls: "spelling", icon: "🔤", title: "Spelling", meta: "Exact book words · listen, choose, master",
+        sample: "Listen to the word in your head: mat.", q: "Which choice spells the word correctly?", choices: ["matt", "mat", "nat"], answer: 1 },
     ];
+    const preview = tracks.find((t) => t.id === introPreviewTrack);
+    const step2 = introGradeChosen, step3 = Boolean(preview);
     return `
       <section class="intro-shell">
         <div class="intro-logo">Passage<span>Path</span></div>
         <p class="intro-tag">Reading • Skills • Grammar • Spelling — one path, step by step.</p>
         <p class="intro-story">A travelling word, building stone by stone. Mistakes mended with gold.</p>
+        <div class="intro-path" aria-label="Your progress">
+          <span class="intro-node lit">1<small>Syllabus</small></span><i class="lit"></i>
+          <span class="intro-node${step2 ? " lit" : ""}">2<small>Grade</small></span><i class="${step2 ? "lit" : ""}"></i>
+          <span class="intro-node${step3 ? " lit" : ""}">3<small>Track</small></span>
+        </div>
+        <button class="intro-voice" type="button" data-action="intro-voice">🔊 Listen — Choose your path</button>
 
         <h2 class="intro-step">1 · Choose your syllabus</h2>
+        <div class="intro-flip-wrap"><span class="intro-word" aria-hidden="true">word ✦</span>
         <button class="intro-card intro-myview selected" type="button" data-action="intro-syllabus" data-syllabus="myview" aria-pressed="true">
           <span class="intro-badge">LIVE</span><b>Savvas myView Literacy</b>
-          <small>Grades 1–5 · weekly selections, skills, grammar &amp; spelling</small>
-        </button>
+          <small>Grades 1–5 · weekly selections, skills, grammar &amp; spelling · tap to flip</small>
+        </button></div>
         <button class="intro-card intro-soon" type="button" data-action="intro-soon" data-name="HMH Into Reading">
           <span class="intro-badge">SOON</span><b>HMH Into Reading</b>
           <small>Same four tracks, built grade by grade</small>
@@ -882,19 +898,30 @@
         <h2 class="intro-step">2 · Choose your grade</h2>
         <div class="intro-grades" role="group" aria-label="Choose grade">
           ${[1, 2, 3, 4, 5].map((grade) => `
-            <button class="intro-grade intro-g${grade}${grade === state.grade ? " selected" : ""}" type="button"
-              data-action="intro-grade" data-grade="${grade}" aria-pressed="${grade === state.grade}">G${grade}</button>`).join("")}
+            <button class="intro-grade intro-stone intro-g${grade}${grade === state.grade && introGradeChosen ? " selected" : ""}" type="button"
+              data-action="intro-grade" data-grade="${grade}" aria-pressed="${grade === state.grade && introGradeChosen}">G${grade}</button>`).join("")}
         </div>
+        <div class="intro-stones" aria-hidden="true">${[1,2,3,4,5].map((g)=>`<span class="${introGradeChosen && g <= state.grade ? "built intro-g"+g : ""}"></span>`).join("")}</div>
 
-        <h2 class="intro-step">3 · Choose your track</h2>
+        <h2 class="intro-step">3 · Tap a track to preview it</h2>
         <div class="intro-tracks">
           ${tracks.map((track) => `
-            <button class="intro-track intro-${track.cls}" type="button" data-action="intro-track" data-track="${track.id}">
+            <button class="intro-track intro-${track.cls}${preview && preview.id === track.id ? " selected" : ""}" type="button" data-action="intro-preview" data-track="${track.id}" aria-pressed="${Boolean(preview && preview.id === track.id)}">
               <span class="intro-ico" aria-hidden="true">${track.icon}</span>
               <b>${track.title}</b><small>${track.meta}</small>
             </button>`).join("")}
         </div>
-        <p class="intro-chosen">Your path: Savvas myView → Grade ${state.grade} → choose a track to start.</p>
+        ${preview ? `
+        <div class="intro-sample intro-${preview.cls}-soft" aria-live="polite">
+          <p class="intro-sample-kicker">Sample · Grade ${state.grade} · ${preview.title}</p>
+          <p class="intro-sample-text">${preview.sample}</p>
+          <p class="intro-sample-q">${preview.q}</p>
+          <div class="intro-sample-choices">
+            ${preview.choices.map((c, i) => `<button type="button" data-action="intro-sample" data-index="${i}" class="${introSampleAnswered === String(i) ? (i === preview.answer ? "right" : "wrong") : ""}">${c}</button>`).join("")}
+          </div>
+          ${introSampleAnswered !== "" ? `<p class="intro-sample-feedback">${Number(introSampleAnswered) === preview.answer ? "⭐ Well done! That is how it feels." : "Good try — tap the green idea and try again."}</p>` : ""}
+          <button class="intro-start" type="button" data-action="intro-track" data-track="${preview.id}">Start ${preview.title} →</button>
+        </div>` : `<p class="intro-chosen">Your path: Savvas myView → Grade ${state.grade} → tap a track to preview a sample.</p>`}
         ${renderSecondaryFooter()}
       </section>
     `;
@@ -2195,10 +2222,31 @@
       return;
     }
 
+    if (action === "intro-voice") {
+      speak(["Welcome to PassagePath.", "Choose your syllabus.", "Choose your grade.", "Choose your track.", "One path, step by step."], { quiet: true, rate: 0.72 });
+      return;
+    }
+
     if (action === "intro-syllabus") {
       state.syllabus = "myview";
       saveState();
+      actionButton.classList.remove("flip"); void actionButton.offsetWidth; actionButton.classList.add("flip");
+      const word = actionButton.closest(".intro-flip-wrap")?.querySelector(".intro-word");
+      if (word) { word.classList.remove("travel"); void word.offsetWidth; word.classList.add("travel"); }
       showToast("Savvas myView Literacy selected");
+      return;
+    }
+
+    if (action === "intro-preview") {
+      introPreviewTrack = actionButton.dataset.track || "";
+      introSampleAnswered = "";
+      render({ direction: "fade" });
+      return;
+    }
+
+    if (action === "intro-sample") {
+      introSampleAnswered = actionButton.dataset.index || "";
+      render({ direction: "fade" });
       return;
     }
 
@@ -2211,6 +2259,8 @@
       const grade = Number(actionButton.dataset.grade);
       if (!liveGrades.includes(grade)) return;
       state.grade = grade;
+      introGradeChosen = true;
+      introSampleAnswered = "";
       saveState();
       render({ direction: "fade" });
       return;

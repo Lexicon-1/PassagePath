@@ -3835,3 +3835,38 @@ summary:focus-visible {
 .intro-change-path{margin-top:8px;border:0;cursor:pointer;border-radius:999px;padding:8px 14px;font-weight:800;font-family:inherit;color:#fff;background:linear-gradient(135deg,#0ea5e9,#6366f1);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 4px 0 rgba(0,0,0,.22)}
 .intro-change-path:active{transform:translateY(3px)}
 @media (max-width:420px){.intro-logo{font-size:34px}.intro-tracks{grid-template-columns:1fr 1fr;gap:10px}.intro-track{padding:16px 12px}}
+
+/* v133 interactive intro: progress path, flip + travelling word, grade stones, sample preview. CSS only, no assets. */
+.intro-path{display:flex;align-items:center;justify-content:center;gap:0;margin:16px auto 6px;max-width:420px}
+.intro-node{width:52px;height:52px;border-radius:50%;background:#e2e8f0;color:#64748b;font-weight:900;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 1px 0 #fff,0 4px 0 rgba(0,0,0,.15);transition:all .35s}
+.intro-node small{font-size:9px;text-transform:uppercase;letter-spacing:.5px}
+.intro-node.lit{background:linear-gradient(135deg,#f59e0b,#f43f5e);color:#fff;transform:scale(1.08);box-shadow:0 0 0 4px rgba(245,158,11,.25),0 5px 0 rgba(0,0,0,.2)}
+.intro-path i{flex:1;height:6px;border-radius:99px;background:#e2e8f0;margin:0 6px;transition:background .35s}
+.intro-path i.lit{background:linear-gradient(90deg,#f59e0b,#10b981)}
+.intro-voice{display:block;margin:12px auto 2px;border:0;cursor:pointer;border-radius:999px;padding:11px 20px;font:inherit;font-weight:900;color:#fff;background:linear-gradient(135deg,#0ea5e9,#6366f1);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 5px 0 rgba(0,0,0,.22)}
+.intro-voice:active{transform:translateY(3px)}
+.intro-flip-wrap{position:relative;perspective:700px}
+.intro-card.flip{animation:introFlip .65s ease}
+@keyframes introFlip{0%{transform:rotateX(0)}45%{transform:rotateX(72deg) scale(.98)}100%{transform:rotateX(0)}}
+.intro-word{position:absolute;top:-14px;left:6%;z-index:2;background:#fff7ed;color:#c2410c;border:2px solid #fdba74;border-radius:999px;padding:2px 12px;font-weight:900;opacity:0;pointer-events:none}
+.intro-word.travel{animation:introTravel 1.4s ease forwards}
+@keyframes introTravel{0%{opacity:0;left:4%;transform:translateY(8px) rotate(-4deg)}20%{opacity:1}55%{transform:translateY(-16px) rotate(3deg)}100%{opacity:0;left:82%;transform:translateY(4px) rotate(-2deg)}}
+.intro-stone{border-radius:46% 54% 52% 48%/58% 58% 42% 42%}
+.intro-stones{display:flex;gap:8px;margin-top:10px}
+.intro-stones span{flex:1;height:14px;border-radius:46% 54% 52% 48%/70% 70% 30% 30%;background:#e2e8f0;transition:all .3s}
+.intro-stones span.built{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 3px 0 rgba(0,0,0,.18);animation:introPop .35s ease}
+@keyframes introPop{0%{transform:translateY(6px) scale(.8)}100%{transform:none}}
+.intro-track.selected{outline:3px solid rgba(30,41,59,.55);outline-offset:2px;transform:translateY(-2px)}
+.intro-sample{margin-top:16px;border-radius:20px;padding:18px;background:#fff;box-shadow:inset 0 1px 0 #fff,0 6px 0 rgba(0,0,0,.12),0 14px 24px rgba(0,0,0,.1);animation:introPop .3s ease}
+.intro-reading-soft{border:3px solid #fda4af}.intro-skills-soft{border:3px solid #6ee7b7}.intro-grammar-soft{border:3px solid #c4b5fd}.intro-spelling-soft{border:3px solid #fdba74}
+.intro-sample-kicker{margin:0;font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:1px;color:#64748b}
+.intro-sample-text{font-size:18px;line-height:1.5;color:#1e293b}
+.intro-sample-q{font-weight:900;color:#334155}
+.intro-sample-choices{display:grid;gap:8px}
+.intro-sample-choices button{border:2px solid #e2e8f0;background:#f8fafc;border-radius:14px;padding:12px;font:inherit;font-weight:800;cursor:pointer;text-align:left;box-shadow:0 3px 0 rgba(0,0,0,.1)}
+.intro-sample-choices button.right{background:#dcfce7;border-color:#22c55e}
+.intro-sample-choices button.wrong{background:#fee2e2;border-color:#f87171}
+.intro-sample-feedback{font-weight:800;color:#475569}
+.intro-start{width:100%;border:0;cursor:pointer;border-radius:16px;padding:15px;font:inherit;font-weight:900;font-size:17px;color:#fff;background:linear-gradient(135deg,#10b981,#0ea5e9);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 5px 0 rgba(0,0,0,.22)}
+.intro-start:active{transform:translateY(3px)}
+@media (prefers-reduced-motion:reduce){.intro-card.flip,.intro-word.travel,.intro-stones span.built,.intro-sample{animation:none}}
