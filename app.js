@@ -93,6 +93,9 @@
   let activeUtterance = null;
   let lastScreenName = "";
   let introGradeChosen = false;
+  let cinemaStage = "poster"; // poster -> playing -> done (film before Syllabus/Grade/Track)
+  let cinemaTimer = null;
+  let cinemaAudio = null;
   let introPreviewTrack = "";
   let introSampleAnswered = "";
   let lastFocusedElement = null;
@@ -855,6 +858,91 @@
   }
 
 
+
+  function stopCinemaMusic() {
+    if (cinemaTimer) { clearTimeout(cinemaTimer); cinemaTimer = null; }
+    if (cinemaAudio) {
+      try {
+        const { ctx, master } = cinemaAudio;
+        master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
+        master.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.45);
+        setTimeout(() => ctx.close().catch(() => {}), 550);
+      } catch (e) { /* already closed */ }
+      cinemaAudio = null;
+    }
+  }
+
+  function playCinemaMusic() {
+    // Light generated music (no audio file to download): soft piano-like
+    // pentatonic melody over warm C-Am-F-G pads, ~10 seconds.
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + 1.2);
+    master.gain.setValueAtTime(0.16, ctx.currentTime + 8.4);
+    master.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 10.2);
+    master.connect(ctx.destination);
+    cinemaAudio = { ctx, master };
+    const note = (freq, at, dur, vol, type = "triangle") => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(vol, at + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(g); g.connect(master); o.start(at); o.stop(at + dur + 0.05);
+    };
+    const t0 = ctx.currentTime + 0.15;
+    // pads: C, Am, F, G (2.5s each)
+    [[130.81,196,261.63],[110,164.81,261.63],[87.31,174.61,220],[98,196,246.94]]
+      .forEach((chord, i) => chord.forEach((f) => note(f, t0 + i * 2.5, 2.9, 0.10, "sine")));
+    // melody: C5 E5 G5 A5 | G5 E5 D5 E5 | F5 A5 G5 E5 | D5 E5 C5
+    const mel = [523.25,659.25,783.99,880,783.99,659.25,587.33,659.25,698.46,880,783.99,659.25,587.33,659.25,523.25];
+    mel.forEach((f, i) => { note(f, t0 + 0.5 + i * 0.62, 1.1, 0.32); note(f * 2, t0 + 0.5 + i * 0.62, 0.5, 0.05, "sine"); });
+    note(1046.5, t0 + 9.4, 1.4, 0.18, "sine"); // final sparkle
+  }
+
+  function endCinema() {
+    stopCinemaMusic();
+    stopSpeech(false);
+    cinemaStage = "done";
+    if (state.view === "intro") render({ direction: "fade" });
+  }
+
+  function renderCinema() {
+    if (cinemaStage === "done") return "";
+    const playing = cinemaStage === "playing";
+    const stones = ["#fb7185","#fbbf24","#34d399","#38bdf8","#a78bfa","#f472b6","#facc15"];
+    return `
+      <div class="cinema${playing ? " playing" : ""}" role="dialog" aria-label="PassagePath intro film">
+        <div class="cinema-sky"></div>
+        <div class="cinema-sun"></div>
+        <svg class="cinema-hills" viewBox="0 0 400 160" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0,90 Q90,30 200,75 T400,60 L400,160 L0,160 Z" fill="#14532d" opacity=".55"/>
+          <path d="M0,120 Q110,70 220,105 T400,95 L400,160 L0,160 Z" fill="#052e16" opacity=".8"/>
+        </svg>
+        <svg class="cinema-kintsugi" viewBox="0 0 400 120" aria-hidden="true">
+          <path d="M-10,95 L70,70 L120,88 L185,45 L240,66 L310,28 L410,44" fill="none" stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round"/>
+          <path d="M185,45 L205,78 M310,28 L295,58" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <div class="cinema-stones" aria-hidden="true">
+          ${stones.map((c, i) => `<span style="--i:${i};background:linear-gradient(135deg,${c},${c}cc)"></span>`).join("")}
+        </div>
+        <div class="cinema-word" aria-hidden="true">word ✦</div>
+        <div class="cinema-title">Passage<span>Path</span></div>
+        <p class="cinema-cap cap1">A travelling word…</p>
+        <p class="cinema-cap cap2">building stone by stone.</p>
+        <p class="cinema-cap cap3">Mistakes mended with gold.</p>
+        <p class="cinema-cap cap4">Reading • Skills • Grammar • Spelling<br>One path, step by step.</p>
+        ${playing ? "" : `
+        <button class="cinema-play" type="button" data-action="cinema-play">▶&nbsp; Tap to begin</button>
+        <p class="cinema-sound">🔊 Sound on — music &amp; welcome voice</p>`}
+        <button class="cinema-skip" type="button" data-action="cinema-skip">Skip intro →</button>
+      </div>`;
+  }
+
   function renderIntro() {
     const tracks = [
       { id: "selections", cls: "reading", icon: "📖", title: "Reading Passages", meta: "Weekly selections · Vocabulary → First Read → Close Read",
@@ -869,8 +957,10 @@
     const preview = tracks.find((t) => t.id === introPreviewTrack);
     const step2 = introGradeChosen, step3 = Boolean(preview);
     return `
+      ${renderCinema()}
       <section class="intro-shell">
         <div class="intro-logo">Passage<span>Path</span></div>
+        <button class="intro-voice" type="button" data-action="cinema-replay">🎬 Replay intro film</button>
         <p class="intro-tag">Reading • Skills • Grammar • Spelling — one path, step by step.</p>
         <p class="intro-story">A travelling word, building stone by stone. Mistakes mended with gold.</p>
         <div class="intro-path" aria-label="Your progress">
@@ -2214,8 +2304,25 @@
     }
 
 
+    if (action === "cinema-play" || action === "cinema-replay") {
+      cinemaStage = "playing";
+      render({ direction: "fade" });
+      playCinemaMusic();
+      setTimeout(() => {
+        if (cinemaStage === "playing") speak(
+          ["Welcome to PassagePath.", "A travelling word, building stone by stone.", "Mistakes mended with gold.", "Choose your syllabus, your grade, and your track.", "One path, step by step."],
+          { quiet: true, rate: 0.8 });
+      }, 700);
+      if (cinemaTimer) clearTimeout(cinemaTimer);
+      cinemaTimer = setTimeout(endCinema, 11800);
+      return;
+    }
+
+    if (action === "cinema-skip") { endCinema(); return; }
+
     if (action === "intro-home") {
       closeModal(); closeSheet();
+      cinemaStage = "poster";
       state.view = "intro";
       saveState(); stopSpeech(false);
       render({ direction: "pop" });
