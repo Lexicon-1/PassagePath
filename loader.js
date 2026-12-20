@@ -14,10 +14,10 @@
   var root=document.getElementById("appRoot");
   if(root)root.innerHTML='<div class="empty-state">Loading Grade '+grade+'\u2026</div>';
   var list=syllabus==="into"
-    ? MANIFEST.filter(function(m){return m.t==="all";}).concat(intoLive?[{src:INTO_FILES[track]||INTO_FILES.selections}]:[])
+    ? MANIFEST.filter(function(m){return m.t==="all";}).concat(intoLive?[{src:INTO_FILES[track]||INTO_FILES.selections}].concat(track==="selections"?[{src:"data/into-g1-reading-m249.js?v=m249-1"}]:[]):[])
     : MANIFEST.filter(function(m){return m.g.includes(grade)&&(m.t==="all"||m.t===group);});
   var pending=list.length+1;
-  function done(){if(--pending===0){var a=document.createElement("script");a.src="app.js?v=v147";document.body.appendChild(a);}}
+  function done(){if(--pending===0){var a=document.createElement("script");a.src="app.js?v=v152";document.body.appendChild(a);}}
   list.push({src:"data/visual-fix.js?v=visual1"});list.forEach(function(m){var el=document.createElement("script");el.src=m.src;el.async=false;el.onload=done;el.onerror=done;document.body.appendChild(el);});
   done();
 })();

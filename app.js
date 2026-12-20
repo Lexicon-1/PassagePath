@@ -57,11 +57,8 @@
   // the proven player (levels, Listen, Back/Next under choices, feedback,
   // review grid, standardized test) is reused unchanged.
   const INTO_COMING_READING = [
-    { module: 2, week: 0, code: "M2", title: "Module 2 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
-    { module: 4, week: 0, code: "M4", title: "Module 4 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
     { module: 5, week: 1, code: "M5·W1", title: "Blackout — Lesson", meta: "Coming soon · Module 5 lesson not yet added" },
     { module: 5, week: 3, code: "M5·W3", title: "Waiting Is Not Easy! — Lesson", meta: "Coming soon · Module 5 lesson not yet added" },
-    { module: 9, week: 0, code: "M9", title: "Module 9 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
     { module: 11, week: 0, code: "M11", title: "Module 11 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
     { module: 12, week: 0, code: "M12", title: "Module 12 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
   ];
