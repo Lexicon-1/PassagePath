@@ -776,7 +776,7 @@
   "vocabulary": [
    "suspicious",
    "resembled",
-   "stalked",
+   "stalking",
    "relaying",
    "solemnly"
   ],
@@ -793,7 +793,7 @@
   "vocabulary": [
    "delegates",
    "convention",
-   "ratified",
+   "ratification",
    "petition",
    "violations"
   ],
