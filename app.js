@@ -66,14 +66,10 @@
     { module: 8, week: 4.5, code: "M8·▶", title: "George Washington Carver — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 9, week: 4.5, code: "M9·▶", title: "Ducklings Jump from Nest — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 10, week: 0, code: "M10", title: "Module 10 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
-    { module: 11, week: 0, code: "M11", title: "Module 11 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
-    { module: 12, week: 0, code: "M12", title: "Module 12 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
   ];
   const INTO_COMING_READING = [
     { module: 5, week: 1, code: "M5·W1", title: "Blackout — Lesson", meta: "Coming soon · Module 5 lesson not yet added" },
     { module: 5, week: 3, code: "M5·W3", title: "Waiting Is Not Easy! — Lesson", meta: "Coming soon · Module 5 lesson not yet added" },
-    { module: 11, week: 0, code: "M11", title: "Module 11 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
-    { module: 12, week: 0, code: "M12", title: "Module 12 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
   ];
   function intoSetsOf(globalValue) {
     if (Array.isArray(globalValue)) return globalValue;
