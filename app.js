@@ -57,10 +57,10 @@
   // the proven player (levels, Listen, Back/Next under choices, feedback,
   // review grid, standardized test) is reused unchanged.
   const INTO_COMING_READING_G2 = [
-    { module: 1, week: 0, code: "M1", title: "Module 1 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
+    { module: 1, week: 4.5, code: "M1·▶", title: "Get Involved: Be Awesome! — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 2, week: 0, code: "M2", title: "Module 2 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
     { module: 4, week: 4.5, code: "M4·▶", title: "Those Clever Crows — Video Lesson", meta: "Coming soon · video lesson not yet added" },
-    { module: 5, week: 0, code: "M5", title: "Module 5 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
+    { module: 5, week: 4.5, code: "M5·▶", title: "Thomas Edison and the Light Bulb — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 6, week: 4.5, code: "M6·▶", title: "Rain Cloud in a Jar — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 7, week: 4.5, code: "M7·▶", title: "Roberto Clemente — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 8, week: 4.5, code: "M8·▶", title: "George Washington Carver — Video Lesson", meta: "Coming soon · video lesson not yet added" },
