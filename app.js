@@ -49,7 +49,7 @@
       });
     });
   });
-  // ---- HMH Into Reading (Grades 1-2 live; G2 Spelling/Skills + Grades 3-5 Coming Soon) ----
+  // ---- HMH Into Reading (Grades 1-2 live; Skills + Grades 3-5 Coming Soon) ----
   // Data files are lazy-loaded by loader.js, one per track, and each defines
   // exactly one global: INTO_G1_READING / INTO_G1_SPELLING / INTO_G1_GRAMMAR
   // shaped { sets: [ ... ] } (a bare array or { selections: [...] } is also
@@ -154,6 +154,7 @@
     ...intoSetsOf(window.INTO_G1_SPELLING).map((set) => normalizeIntoSet(set, "spelling")),
     ...intoSetsOf(window.INTO_G2_READING).map((set, i) => normalizeIntoSet(set, "selections", 2, i)),
     ...intoSetsOf(window.INTO_G2_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 2, i)),
+    ...intoSetsOf(window.INTO_G2_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 2, i)),
   ];
   const selections = [...(selectionsData.selections || []), ...intoSelections];
   const isInto = () => state.syllabus === "into";
@@ -1204,7 +1205,7 @@
         </nav>
 
         <section class="dashboard-grid app-tab-panel">
-          ${isInto() && state.track === "skills" ? renderIntoSkillsComingSoon() : isInto() && state.grade === 2 && state.track === "spelling" ? renderIntoSpellingComingSoon() : state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
+          ${isInto() && state.track === "skills" ? renderIntoSkillsComingSoon() : state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
         </section>
 
         ${renderSecondaryFooter()}
