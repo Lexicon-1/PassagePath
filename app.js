@@ -49,7 +49,7 @@
       });
     });
   });
-  // ---- HMH Into Reading (Grades 1-3 + Grade 5 reading live; Skills, Grade 4, G3/G5 Grammar+Spelling Coming Soon) ----
+  // ---- HMH Into Reading (Grades 1-3 + Grade 5 reading live, G2 complete, G3 grammar live; Skills, Grade 4, G3 spelling, G5 grammar/spelling Coming Soon) ----
   // Data files are lazy-loaded by loader.js, one per track, and each defines
   // exactly one global: INTO_G1_READING / INTO_G1_SPELLING / INTO_G1_GRAMMAR
   // shaped { sets: [ ... ] } (a bare array or { selections: [...] } is also
@@ -58,14 +58,14 @@
   // review grid, standardized test) is reused unchanged.
   const INTO_COMING_READING_G2 = [
     { module: 1, week: 4.5, code: "M1·▶", title: "Get Involved: Be Awesome! — Video Lesson", meta: "Coming soon · video lesson not yet added" },
-    { module: 2, week: 0, code: "M2", title: "Module 2 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
+    { module: 2, week: 4.5, code: "M2·▶", title: "Get Curious — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 4, week: 4.5, code: "M4·▶", title: "Those Clever Crows — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 5, week: 4.5, code: "M5·▶", title: "Thomas Edison and the Light Bulb — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 6, week: 4.5, code: "M6·▶", title: "Rain Cloud in a Jar — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 7, week: 4.5, code: "M7·▶", title: "Roberto Clemente — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 8, week: 4.5, code: "M8·▶", title: "George Washington Carver — Video Lesson", meta: "Coming soon · video lesson not yet added" },
     { module: 9, week: 4.5, code: "M9·▶", title: "Ducklings Jump from Nest — Video Lesson", meta: "Coming soon · video lesson not yet added" },
-    { module: 10, week: 0, code: "M10", title: "Module 10 — Reading Lessons", meta: "Coming soon · lessons not yet added" },
+    { module: 10, week: 4.5, code: "M10·▶", title: "What's for Lunch Around the World? — Video Lesson", meta: "Coming soon · video lesson not yet added" },
   ];
   const INTO_COMING_READING_G3 = [
     { module: 3, week: 3.5, code: "M3·▶", title: "Why We Celebrate the Fourth of July — Video Lesson", meta: "Coming soon · video lesson not yet added" },
@@ -170,6 +170,7 @@
     ...intoSetsOf(window.INTO_G2_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 2, i)),
     ...intoSetsOf(window.INTO_G2_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 2, i)),
     ...intoSetsOf(window.INTO_G3_READING).map((set, i) => normalizeIntoSet(set, "selections", 3, i)),
+    ...intoSetsOf(window.INTO_G3_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 3, i)),
     ...intoSetsOf(window.INTO_G5_READING).map((set, i) => normalizeIntoSet(set, "selections", 5, i)),
   ];
   const selections = [...(selectionsData.selections || []), ...intoSelections];
@@ -1089,8 +1090,8 @@
       tracks[0].meta = "Lessons · Vocabulary → First Read → Close Read";
       tracks[1].meta = "Coming soon for Into Reading";
       tracks[1].soon = true;
-      tracks[2].meta = (state.grade === 3 || state.grade === 5) ? `Coming soon for Into Reading Grade ${state.grade}` : "Grammar by topic, applied in new sentences";
-      if (state.grade === 3 || state.grade === 5) tracks[2].soon = true;
+      tracks[2].meta = state.grade === 5 ? `Coming soon for Into Reading Grade ${state.grade}` : "Grammar by topic, applied in new sentences";
+      if (state.grade === 5) tracks[2].soon = true;
       tracks[3].meta = (state.grade === 3 || state.grade === 5) ? `Coming soon for Into Reading Grade ${state.grade}` : "Exact weekly word lists · listen, choose, master";
       if (state.grade === 3 || state.grade === 5) tracks[3].soon = true;
     }
@@ -1118,7 +1119,7 @@
         </button></div>
         <button class="intro-card intro-into${isInto() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="into" aria-pressed="${isInto()}">
           <span class="intro-badge">LIVE · GRADES 1–3, 5</span><b>HMH Into Reading</b>
-          <small>Grades 1–3 live · Grades 3 &amp; 5 reading live, grammar &amp; spelling coming soon · Grade 4 coming soon</small>
+          <small>Grades 1–3 live · Grade 2 complete · Grade 3 reading &amp; grammar live · Grade 5 reading live · Grade 4 coming soon</small>
         </button>
         <button class="intro-card intro-obelas" type="button" data-action="intro-soon" data-name="Obelas">
           <span class="intro-badge">SOON</span><b>Obelas</b>
@@ -1222,7 +1223,7 @@
         </nav>
 
         <section class="dashboard-grid app-tab-panel">
-          ${isInto() && state.track === "skills" ? renderIntoSkillsComingSoon() : isInto() && (state.grade === 3 || state.grade === 5) && (state.track === "grammar" || state.track === "spelling") ? renderIntoSpellingComingSoon() : state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
+          ${isInto() && state.track === "skills" ? renderIntoSkillsComingSoon() : isInto() && ((state.grade === 3 && state.track === "spelling") || (state.grade === 5 && (state.track === "grammar" || state.track === "spelling"))) ? renderIntoSpellingComingSoon() : state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
         </section>
 
         ${renderSecondaryFooter()}
@@ -1249,7 +1250,7 @@
           <span class="status-pill soft">Coming Soon</span>
         </div>
         <h3>Into Reading · Grade ${state.grade} Reading Skills</h3>
-        <p>Reading Skills for HMH Into Reading is being built skill by skill. ${(state.grade === 3 || state.grade === 5) ? "Reading Passages are live now; Grammar and Spelling are coming soon." : "Reading Passages, Grammar and Spelling are live now."}</p>
+        <p>Reading Skills for HMH Into Reading is being built skill by skill. ${state.grade === 5 ? "Reading Passages are live now; Grammar and Spelling are coming soon." : state.grade === 3 ? "Reading Passages and Grammar are live now; Spelling is coming soon." : "Reading Passages, Grammar and Spelling are live now."}</p>
         <button class="module-action primary" type="button" data-action="track" data-track="selections">Open Reading Passages</button>
       </article>
       <div class="selection-grid">
@@ -2580,7 +2581,7 @@
       const track = ["selections", "skills", "grammar", "spelling"].includes(actionButton.dataset.track)
         ? actionButton.dataset.track : "selections";
       if (isInto() && track === "skills") { showToast("Into Reading Reading Skills is coming soon"); return; }
-      if (isInto() && (state.grade === 3 || state.grade === 5) && (track === "grammar" || track === "spelling")) { showToast(`Into Reading Grade ${state.grade} ${track === "grammar" ? "Grammar" : "Spelling"} is coming soon`); return; }
+      if (isInto() && ((state.grade === 3 && track === "spelling") || (state.grade === 5 && (track === "grammar" || track === "spelling")))) { showToast(`Into Reading Grade ${state.grade} ${track === "grammar" ? "Grammar" : "Spelling"} is coming soon`); return; }
       state.track = track;
       state.introDone = true;
       state.view = "dashboard";
