@@ -16,6 +16,7 @@
   const premiumLevelStart = 4;
   const liveGrades = [1, 2, 3, 4, 5];
   const intoGrades = [1, 2, 3, 4, 5, 6];
+  const obelasGrades = [1]; // Obelas Level 1 live (v164); higher levels coming soon
   const defaultGrade = 4;
   const commercialConfig = window.PASSAGEPATH_COMMERCIAL_CONFIG || {
     APP_NAME: "PassagePath",
@@ -87,9 +88,10 @@
       correct_choice: correct,
       rationale: q.rationale || q.explanation || "",
       text_evidence: q.text_evidence || q.evidence || "",
+      choices_not_read_aloud: q.choices_not_read_aloud || q.listen_flag === "do_not_read_choices" || q.listen_safe === false,
     };
   }
-  function normalizeIntoSet(set, track, grade = 1, index = 0) {
+  function normalizeIntoSet(set, track, grade = 1, index = 0, syllabus = "into") {
     const setId = set.selection_id || set.set_id || set.id || `into-g${grade}-${track}-${set.module || set.unit || 0}-${set.week || 0}`;
     let rawLevels = set.assessment_levels || set.levels || [];
     if (rawLevels && !Array.isArray(rawLevels)) rawLevels = Object.entries(rawLevels).map(([level, v]) => ({ level: Number(level), questions: Array.isArray(v) ? v : v.questions || [] }));
@@ -108,16 +110,16 @@
     const stdRaw = set.standardized_test || set.standardized || null;
     const std = Array.isArray(stdRaw) ? { questions: stdRaw } : stdRaw;
     const module = Number(set.module ?? set.unit) || 0;
-    const week = Number(set.week) || 0;
+    const week = Number(set.week) || Number(set.lesson) || 0;
     const topic = set.topic || set.grammar_topic || (set.topic_code ? `${set.topic_code} ${set.title || ""}`.trim() : "");
     return {
       ...set,
       selection_id: setId,
-      syllabus: "into",
+      syllabus,
       track,
       grade,
-      lesson_number: set.lesson_number || (grade >= 2 && track === "selections" ? index + 1 : undefined),
-      curriculum: set.curriculum || "HMH Into Reading",
+      lesson_number: set.lesson_number || (syllabus === "into" && grade >= 2 && track === "selections" ? index + 1 : undefined),
+      curriculum: set.curriculum || (syllabus === "obelas" ? "Obelas" : "HMH Into Reading"),
       unit: module, // existing entitlement code keys on .unit
       module,
       week,
@@ -129,8 +131,8 @@
       reading_skill: set.reading_skill || set.skill || "",
       reading_strategy: set.reading_strategy || set.strategy || "",
       vocabulary: set.vocabulary || set.power_words || set.words || set.spelling_words || [],
-      text_policy: set.text_policy || "Short assessment excerpts and questions only. Read the full text in your licensed HMH Into Reading materials, then answer using text evidence.",
-      read_aloud: set.read_aloud || `${set.title || topic || "Into Reading"}. Read the full text in your book, then answer each question.`,
+      text_policy: set.text_policy || (syllabus === "obelas" ? "Short assessment excerpts and questions only. Read the full text in your Obelas student book, then answer using text evidence." : "Short assessment excerpts and questions only. Read the full text in your licensed HMH Into Reading materials, then answer using text evidence."),
+      read_aloud: set.read_aloud || `${set.title || topic || (syllabus === "obelas" ? "Obelas" : "Into Reading")}. Read the full text in your book, then answer each question.`,
       assessment_levels,
       standardized_test: std ? {
         title: std.title || "Standardized Test",
@@ -159,13 +161,21 @@
     ...intoSetsOf(window.INTO_G6_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 6, i)),
     ...intoSetsOf(window.INTO_G6_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 6, i)),
   ];
-  const selections = [...(selectionsData.selections || []), ...intoSelections];
+  const obelasSelections = [
+    ...intoSetsOf(window.OBELAS_G1_READING).map((set, i) => normalizeIntoSet(set, "selections", 1, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G1_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 1, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G1_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 1, i, "obelas")),
+  ];
+  const selections = [...(selectionsData.selections || []), ...intoSelections, ...obelasSelections];
   const isInto = () => state.syllabus === "into";
-  const syllabusLabel = () => (isInto() ? "HMH Into Reading" : "Savvas myView Literacy");
+  const isObelas = () => state.syllabus === "obelas";
+  const isLessonSyllabus = () => isInto() || isObelas();
+  const gradesForSyllabus = () => (isInto() ? intoGrades : isObelas() ? obelasGrades : liveGrades);
+  const syllabusLabel = () => (isInto() ? "HMH Into Reading" : isObelas() ? "Obelas" : "Savvas myView Literacy");
 
   let bootSyllabus = "myview";
-  try { bootSyllabus = JSON.parse(localStorage.getItem(stateKey) || "null")?.syllabus === "into" ? "into" : "myview"; } catch (e) { /* default myView */ }
-  if (!skillPackages.length && !selections.length && bootSyllabus !== "into") {
+  try { const bs = JSON.parse(localStorage.getItem(stateKey) || "null")?.syllabus; bootSyllabus = bs === "into" || bs === "obelas" ? bs : "myview"; } catch (e) { /* default myView */ }
+  if (!skillPackages.length && !selections.length && bootSyllabus === "myview") {
     appRoot.innerHTML = '<div class="empty-state">Content could not be loaded.</div>';
     return;
   }
@@ -272,8 +282,8 @@
 
   function normalizeState(value) {
     const requestedGrade = Number(value?.grade) || defaultGrade;
-    const syllabus = value?.syllabus === "into" ? "into" : "myview";
-    const grade = (syllabus === "into" ? intoGrades : liveGrades).includes(requestedGrade) ? requestedGrade : defaultGrade;
+    const syllabus = value?.syllabus === "into" || value?.syllabus === "obelas" ? value.syllabus : "myview";
+    const grade = (syllabus === "into" ? intoGrades : syllabus === "obelas" ? obelasGrades : liveGrades).includes(requestedGrade) ? requestedGrade : (syllabus === "obelas" ? 1 : defaultGrade);
     const inSyllabus = (selection) => (selection.syllabus || "myview") === syllabus;
     const gradeSelection = selections.find((selection) => selection.grade === grade && inSyllabus(selection))?.selection_id || defaultSelectionId;
     const requestedSelection = selections.find((selection) => selection.selection_id === value?.selectionId && selection.grade === grade && inSyllabus(selection));
@@ -999,7 +1009,7 @@
   // Loader group for a syllabus+track; a change means the lazy data set on
   // this page is wrong, so we save state and reload (intro skipped once).
   function loadedGroupFor(syllabus, track) {
-    if (syllabus === "into") return track === "skills" ? "skills" : track;
+    if (syllabus === "into" || syllabus === "obelas") return track === "skills" ? "skills" : track;
     return (track === "grammar" || track === "spelling") ? "gs" : (track === "skills" ? "skills" : "selections");
   }
   function loadedDataMatches() {
@@ -1080,12 +1090,12 @@
       { id: "spelling", cls: "spelling", icon: "🔤", title: "Spelling", meta: "Exact book words · listen, choose, master",
         sample: "Listen to the word in your head: mat.", q: "Which choice spells the word correctly?", choices: ["matt", "mat", "nat"], answer: 1 },
     ];
-    if (isInto()) {
+    if (isLessonSyllabus()) {
       tracks[0].meta = "Lessons · Vocabulary → First Read → Close Read";
-      tracks[1].meta = "Coming soon for Into Reading";
+      tracks[1].meta = `Coming soon for ${syllabusLabel()}`;
       tracks[1].soon = true;
-      tracks[2].meta = "Grammar by topic, applied in new sentences";
-      tracks[3].meta = "Exact weekly word lists · listen, choose, master";
+      tracks[2].meta = isObelas() ? "Lesson grammar topics, applied in new sentences" : "Grammar by topic, applied in new sentences";
+      tracks[3].meta = isObelas() ? "Lesson spelling patterns · listen, choose, master" : "Exact weekly word lists · listen, choose, master";
     }
     const preview = tracks.find((t) => t.id === introPreviewTrack);
     const step2 = introGradeChosen, step3 = Boolean(preview);
@@ -1105,7 +1115,7 @@
 
         <h2 class="intro-step">1 · Choose your syllabus</h2>
         <div class="intro-flip-wrap"><span class="intro-word" aria-hidden="true">word ✦</span>
-        <button class="intro-card intro-myview${!isInto() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="myview" aria-pressed="${!isInto()}">
+        <button class="intro-card intro-myview${state.syllabus === "myview" ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="myview" aria-pressed="${state.syllabus === "myview"}">
           <span class="intro-badge">LIVE</span><b>Savvas myView Literacy</b>
           <small>Grades 1–5 · weekly selections, skills, grammar &amp; spelling · tap to flip</small>
         </button></div>
@@ -1113,21 +1123,21 @@
           <span class="intro-badge">LIVE · GRADES 1–6</span><b>HMH Into Reading</b>
           <small>Grades 1–6 live · reading, grammar &amp; spelling · video lessons included</small>
         </button>
-        <button class="intro-card intro-obelas" type="button" data-action="intro-soon" data-name="Obelas">
-          <span class="intro-badge">SOON</span><b>Obelas</b>
-          <small>Same four tracks, built grade by grade</small>
+        <button class="intro-card intro-obelas${isObelas() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="obelas" aria-pressed="${isObelas()}">
+          <span class="intro-badge">LIVE · GRADE 1</span><b>Obelas</b>
+          <small>Grade 1 live · reading, grammar &amp; spelling · Reading Skills coming soon</small>
         </button>
 
         <h2 class="intro-step">2 · Choose your grade</h2>
         <div class="intro-grades" role="group" aria-label="Choose grade">
-          ${(isInto() ? intoGrades : liveGrades).map((grade) => {
+          ${gradesForSyllabus().map((grade) => {
             const soon = false;
             return `
             <button class="intro-grade intro-stone intro-g${grade}${grade === state.grade && introGradeChosen && !soon ? " selected" : ""}${soon ? " intro-grade-soon" : ""}" type="button"
-              data-action="${soon ? "intro-soon" : "intro-grade"}" data-grade="${grade}" data-name="HMH Into Reading Grade ${grade}" aria-pressed="${grade === state.grade && introGradeChosen && !soon}">G${grade}${soon ? "<small>SOON</small>" : ""}</button>`;
+              data-action="${soon ? "intro-soon" : "intro-grade"}" data-grade="${grade}" data-name="${syllabusLabel()} Grade ${grade}" aria-pressed="${grade === state.grade && introGradeChosen && !soon}">G${grade}${soon ? "<small>SOON</small>" : ""}</button>`;
           }).join("")}
         </div>
-        <div class="intro-stones" aria-hidden="true">${(isInto() ? intoGrades : liveGrades).map((g)=>`<span class="${introGradeChosen && g <= state.grade ? "built intro-g"+g : ""}"></span>`).join("")}</div>
+        <div class="intro-stones" aria-hidden="true">${gradesForSyllabus().map((g)=>`<span class="${introGradeChosen && g <= state.grade ? "built intro-g"+g : ""}"></span>`).join("")}</div>
 
         <h2 class="intro-step">3 · Tap a track to preview it</h2>
         <div class="intro-tracks">
@@ -1147,7 +1157,7 @@
           </div>
           ${introSampleAnswered !== "" ? `<p class="intro-sample-feedback">${Number(introSampleAnswered) === preview.answer ? "⭐ Well done! That is how it feels." : "Good try — tap the green idea and try again."}</p>` : ""}
           ${preview.soon
-            ? `<button class="intro-start" type="button" data-action="intro-soon" data-name="Into Reading ${preview.title}">${preview.title} — Coming Soon</button>`
+            ? `<button class="intro-start" type="button" data-action="intro-soon" data-name="${syllabusLabel()} ${preview.title}">${preview.title} — Coming Soon</button>`
             : `<button class="intro-start" type="button" data-action="intro-track" data-track="${preview.id}">Start ${preview.title} →</button>`}
         </div>` : `<p class="intro-chosen">Your path: ${syllabusLabel()} → Grade ${state.grade} → tap a track to preview a sample.</p>`}
         ${renderSecondaryFooter()}
@@ -1158,10 +1168,10 @@
   function renderDashboard() {
     const skillStats = gradeSkillStats(state.grade);
     const selectionGradeStatsValue = gradeSelectionStats(state.grade);
-    const usingSkills = state.track === "skills" && !isInto();
+    const usingSkills = state.track === "skills" && !isLessonSyllabus();
     const stats = usingSkills ? skillStats : selectionGradeStatsValue;
     const currentPercent = usingSkills ? percent(skillStats.answered, skillStats.total) : selectionCompletionPercent(state.grade);
-    const unitLabel = usingSkills ? "skills" : isInto() ? "lessons" : state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections";
+    const unitLabel = usingSkills ? "skills" : isLessonSyllabus() ? "lessons" : state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections";
     return `
       <section class="dashboard-shell app-home grade-${state.grade}">
         <section class="hero-band app-home-summary">
@@ -1190,7 +1200,7 @@
             <button class="intro-change-path" type="button" data-action="intro-home">Syllabus · Grade · Track</button>
           </div>
           <div class="grade-list" role="group" aria-label="Choose grade">
-            ${(isInto() ? intoGrades : liveGrades).map((grade) => renderGradeButton(grade)).join("")}
+            ${gradesForSyllabus().map((grade) => renderGradeButton(grade)).join("")}
           </div>
         </section>
 
@@ -1215,7 +1225,7 @@
         </nav>
 
         <section class="dashboard-grid app-tab-panel">
-          ${isInto() && state.track === "skills" ? renderIntoSkillsComingSoon() : state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
+          ${isLessonSyllabus() && state.track === "skills" ? renderIntoSkillsComingSoon() : state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
         </section>
 
         ${renderSecondaryFooter()}
@@ -1225,7 +1235,7 @@
 
   function renderGradeButton(grade) {
     const active = grade === state.grade ? " active" : "";
-    const soon = isInto() ? !intoGrades.includes(grade) : !liveGrades.includes(grade);
+    const soon = !gradesForSyllabus().includes(grade);
     return `
       <button class="grade-button grade-${grade}${active}${soon ? " grade-soon" : ""}" type="button" data-action="${soon ? "intro-soon" : "grade"}" data-grade="${grade}" data-name="${syllabusLabel()} Grade ${grade}">
         <strong>G${grade}</strong>
@@ -1241,8 +1251,8 @@
           <span class="module-code blue">RS</span>
           <span class="status-pill soft">Coming Soon</span>
         </div>
-        <h3>Into Reading · Grade ${state.grade} Reading Skills</h3>
-        <p>Reading Skills for HMH Into Reading is being built skill by skill. Reading Passages, Grammar and Spelling are live now.</p>
+        <h3>${syllabusLabel()} · Grade ${state.grade} Reading Skills</h3>
+        <p>Reading Skills for ${syllabusLabel()} is being built skill by skill. Reading Passages, Grammar and Spelling are live now.</p>
         <button class="module-action primary" type="button" data-action="track" data-track="selections">Open Reading Passages</button>
       </article>
       <div class="selection-grid">
@@ -1361,14 +1371,14 @@
           <span class="status-pill ${selection ? "ready" : "planned"}">${selection ? "Ready" : "Planned"}</span>
         </div>
         <h3>Grade ${state.grade} ${state.track === "grammar" ? "Grammar" : state.track === "spelling" ? "Spelling" : "Selection"} Assessments</h3>
-        <p>${selection ? (isInto()
-          ? state.track === "grammar" ? "HMH Into Reading grammar lessons by topic, with leveled practice and standardized tests."
-            : state.track === "spelling" ? "HMH Into Reading spelling lessons from the exact word lists, with leveled practice and standardized tests."
-            : "HMH Into Reading reading lessons, one lesson for each text, with leveled practice and standardized tests. Lessons still being added are marked Coming Soon."
+        <p>${selection ? (isLessonSyllabus()
+          ? state.track === "grammar" ? `${syllabusLabel()} grammar lessons by topic, with leveled practice and standardized tests.`
+            : state.track === "spelling" ? (isObelas() ? "Obelas spelling lessons from each lesson's spelling pattern, with leveled practice and standardized tests." : "HMH Into Reading spelling lessons from the exact word lists, with leveled practice and standardized tests.")
+            : `${syllabusLabel()} reading lessons, one lesson for each text, with leveled practice and standardized tests.`
           : `${escapeHtml(selection.curriculum)} selections by unit and week, with leveled practice and standardized tests.`) : "Publisher stories, paired passages, vocabulary, and spelling-linked reading checks."}</p>
         ${selection ? `
           <div class="module-metrics">
-            <span>${gradeSelections.length} ${isInto() || state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
+            <span>${gradeSelections.length} ${isLessonSyllabus() || state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
             <span>${formatNumber(stats.total)} questions</span>
             <span>${stats.answered}/${stats.total} answered</span>
           </div>
@@ -1391,6 +1401,7 @@
   }
 
   function selectionPlaceLabel(selection) {
+    if (selection.syllabus === "obelas") return `Unit ${selection.unit} · Lesson ${selection.lesson || selection.week || ""}`.trim();
     if (selection.syllabus === "into") {
       if (selection.lesson_number) return `Lesson ${selection.lesson_number} · Module ${selection.module || ""}`.trim();
       if (selection.track === "grammar") return selection.topic ? `Grammar Lesson · ${selection.topic}` : "Grammar Lesson";
@@ -1399,6 +1410,7 @@
     return `Unit ${selection.unit} - Week ${selection.week}`;
   }
   function selectionCodeLabel(selection) {
+    if (selection.syllabus === "obelas") return `U${selection.unit}·L${selection.lesson || selection.week || 1}`;
     if (selection.syllabus === "into") {
       if (selection.lesson_number) return `L${selection.lesson_number}`;
       if (selection.track === "grammar") return "GR";
@@ -1982,8 +1994,8 @@
       title: "Choose Grade",
       body: `
         <div class="sheet-option-list">
-          ${(isInto() ? intoGrades : liveGrades).map((grade) => {
-            const available = isInto() ? intoGrades.includes(grade) : liveGrades.includes(grade);
+          ${gradesForSyllabus().map((grade) => {
+            const available = gradesForSyllabus().includes(grade);
             const status = available ? `${syllabusLabel()} available` : "Coming soon";
             return `
               <button class="sheet-option grade-option grade-${grade} ${grade === state.grade ? "active" : ""}" type="button" data-action="grade" data-grade="${grade}" ${available ? "" : "disabled"}>
@@ -2528,8 +2540,8 @@
     }
 
     if (action === "intro-syllabus") {
-      state.syllabus = actionButton.dataset.syllabus === "into" ? "into" : "myview";
-      if (!isInto() && state.grade === 6) state.grade = 5; // myView Grades 1-5; Into Grades 1-6
+      state.syllabus = ["into", "obelas"].includes(actionButton.dataset.syllabus) ? actionButton.dataset.syllabus : "myview";
+      if (!gradesForSyllabus().includes(state.grade)) state.grade = isObelas() ? 1 : 5;
       introGradeChosen = false;
       introPreviewTrack = "";
       introSampleAnswered = "";
@@ -2559,7 +2571,7 @@
 
     if (action === "intro-grade") {
       const grade = Number(actionButton.dataset.grade);
-      if (!(isInto() ? intoGrades : liveGrades).includes(grade)) return;
+      if (!gradesForSyllabus().includes(grade)) return;
       state.grade = grade;
       introGradeChosen = true;
       introSampleAnswered = "";
@@ -2571,7 +2583,7 @@
     if (action === "intro-track") {
       const track = ["selections", "skills", "grammar", "spelling"].includes(actionButton.dataset.track)
         ? actionButton.dataset.track : "selections";
-      if (isInto() && track === "skills") { showToast("Into Reading Reading Skills is coming soon"); return; }
+      if (isLessonSyllabus() && track === "skills") { showToast(`${syllabusLabel()} Reading Skills is coming soon`); return; }
       state.track = track;
       state.introDone = true;
       state.view = "dashboard";
@@ -2626,7 +2638,7 @@
 
     if (action === "grade") {
       const grade = Number(actionButton.dataset.grade);
-      if (!(isInto() ? intoGrades : liveGrades).includes(grade)) return;
+      if (!gradesForSyllabus().includes(grade)) return;
       state.grade = grade;
       state.view = "dashboard";
       state.track = "selections";
