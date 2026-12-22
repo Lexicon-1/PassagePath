@@ -51,7 +51,7 @@
       });
     });
   });
-  // ---- HMH Into Reading Grades 1-6 Reading/Grammar/Spelling live (v163); Skills Coming Soon ----
+  // ---- HMH Into Reading Grades 1-6 Reading/Grammar/Spelling live (v163); Skills live v166 ----
   // Data files are lazy-loaded by loader.js, one per track, and each defines
   // exactly one global: INTO_G1_READING / INTO_G1_SPELLING / INTO_G1_GRAMMAR
   // shaped { sets: [ ... ] } (a bare array or { selections: [...] } is also
@@ -88,7 +88,7 @@
       correct_choice: correct,
       rationale: q.rationale || q.explanation || "",
       text_evidence: q.text_evidence || q.evidence || "",
-      choices_not_read_aloud: q.choices_not_read_aloud || q.listen_flag === "do_not_read_choices" || q.listen_safe === false,
+      choices_not_read_aloud: q.choices_not_read_aloud || q.do_not_read_choices || q.listen_flag === "do_not_read_choices" || q.listen_safe === false,
     };
   }
   function normalizeIntoSet(set, track, grade = 1, index = 0, syllabus = "into") {
@@ -125,14 +125,14 @@
       week,
       topic,
       title: set.title || topic || `Module ${module} Week ${week}`,
-      genre: set.genre || (track === "grammar" ? "Grammar" : track === "spelling" ? "Spelling" : "Reading"),
+      genre: set.genre || (track === "grammar" ? "Grammar" : track === "spelling" ? "Spelling" : track === "skills" ? "Reading Skill" : "Reading"),
       essential_question: set.essential_question || "",
       weekly_question: set.weekly_question || "",
       reading_skill: set.reading_skill || set.skill || "",
       reading_strategy: set.reading_strategy || set.strategy || "",
       vocabulary: set.vocabulary || set.power_words || set.words || set.spelling_words || [],
-      text_policy: set.text_policy || (syllabus === "obelas" ? "Short assessment excerpts and questions only. Read the full text in your Obelas student book, then answer using text evidence." : "Short assessment excerpts and questions only. Read the full text in your licensed HMH Into Reading materials, then answer using text evidence."),
-      read_aloud: set.read_aloud || `${set.title || topic || (syllabus === "obelas" ? "Obelas" : "Into Reading")}. Read the full text in your book, then answer each question.`,
+      text_policy: set.text_policy || (track === "skills" ? "Original short texts written for this reading skill, with leveled questions and text evidence." : syllabus === "obelas" ? "Short assessment excerpts and questions only. Read the full text in your Obelas student book, then answer using text evidence." : "Short assessment excerpts and questions only. Read the full text in your licensed HMH Into Reading materials, then answer using text evidence."),
+      read_aloud: set.read_aloud || (track === "skills" ? `${set.title || topic}. Read each short text, then answer each question.` : `${set.title || topic || (syllabus === "obelas" ? "Obelas" : "Into Reading")}. Read the full text in your book, then answer each question.`),
       assessment_levels,
       standardized_test: std ? {
         title: std.title || "Standardized Test",
@@ -160,6 +160,7 @@
     ...intoSetsOf(window.INTO_G6_READING).map((set, i) => normalizeIntoSet(set, "selections", 6, i)),
     ...intoSetsOf(window.INTO_G6_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 6, i)),
     ...intoSetsOf(window.INTO_G6_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 6, i)),
+    ...[1,2,3,4,5,6].flatMap((g) => intoSetsOf(window["INTO_G"+g+"_READING_SKILLS"]).map((set, i) => normalizeIntoSet(set, "skills", g, i))),
   ];
   const obelasSelections = [
     ...intoSetsOf(window.OBELAS_G1_READING).map((set, i) => normalizeIntoSet(set, "selections", 1, i, "obelas")),
@@ -168,6 +169,7 @@
     ...intoSetsOf(window.OBELAS_G2_READING).map((set, i) => normalizeIntoSet(set, "selections", 2, i, "obelas")),
     ...intoSetsOf(window.OBELAS_G2_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 2, i, "obelas")),
     ...intoSetsOf(window.OBELAS_G2_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 2, i, "obelas")),
+    ...[1,2].flatMap((g) => intoSetsOf(window["OBELAS_G"+g+"_READING_SKILLS"]).map((set, i) => normalizeIntoSet(set, "skills", g, i, "obelas"))),
   ];
   const selections = [...(selectionsData.selections || []), ...intoSelections, ...obelasSelections];
   const isInto = () => state.syllabus === "into";
@@ -468,7 +470,7 @@
 
   function selectionTrack(selection) { return selection.track || "selections"; }
   function currentGradeSelections() {
-    const track = state.track === "grammar" || state.track === "spelling" ? state.track : "selections";
+    const track = ["grammar","spelling","skills"].includes(state.track) ? state.track : "selections";
     return selections.filter((selection) => selection.grade === state.grade && selectionTrack(selection) === track && (selection.syllabus || "myview") === state.syllabus)
       .sort((x, y) => (x.module || x.unit || 0) - (y.module || y.unit || 0) || (x.week || 0) - (y.week || 0));
   }
@@ -507,7 +509,7 @@
   }
 
   function categoryTab(question) {
-    const label = CATEGORY_LABELS[question.category];
+    const label = CATEGORY_LABELS[question.category] || question.category;
     if (!label) return "";
     return `<span class="category-tab category-${question.category}">${label}</span>`;
   }
@@ -588,7 +590,7 @@
   }
 
   function gradeSelectionStats(grade) {
-    const track = grade === state.grade && (state.track === "grammar" || state.track === "spelling") ? state.track : "selections";
+    const track = grade === state.grade && ["grammar","spelling","skills"].includes(state.track) ? state.track : "selections";
     const gradeSelections = selections.filter((selection) => selection.grade === grade && selectionTrack(selection) === track && (selection.syllabus || "myview") === state.syllabus);
     const questions = gradeSelections.flatMap((selection) => selectionAllQuestions(selection));
     const answered = questions.filter((question) => selectionItemProgress(question.item_id));
@@ -1095,8 +1097,7 @@
     ];
     if (isLessonSyllabus()) {
       tracks[0].meta = "Lessons · Vocabulary → First Read → Close Read";
-      tracks[1].meta = `Coming soon for ${syllabusLabel()}`;
-      tracks[1].soon = true;
+      tracks[1].meta = "One skill at a time — level by level";
       tracks[2].meta = isObelas() ? "Lesson grammar topics, applied in new sentences" : "Grammar by topic, applied in new sentences";
       tracks[3].meta = isObelas() ? "Lesson spelling patterns · listen, choose, master" : "Exact weekly word lists · listen, choose, master";
     }
@@ -1124,11 +1125,11 @@
         </button></div>
         <button class="intro-card intro-into${isInto() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="into" aria-pressed="${isInto()}">
           <span class="intro-badge">LIVE · GRADES 1–6</span><b>HMH Into Reading</b>
-          <small>Grades 1–6 live · reading, grammar &amp; spelling · video lessons included</small>
+          <small>Grades 1–6 live · reading, skills, grammar &amp; spelling · video lessons included</small>
         </button>
         <button class="intro-card intro-obelas${isObelas() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="obelas" aria-pressed="${isObelas()}">
           <span class="intro-badge">LIVE · GRADES 1–2</span><b>Obelas</b>
-          <small>Grades 1–2 live · reading, grammar &amp; spelling · Reading Skills coming soon</small>
+          <small>Grades 1–2 live · reading, skills, grammar &amp; spelling</small>
         </button>
 
         <h2 class="intro-step">2 · Choose your grade</h2>
@@ -1174,7 +1175,7 @@
     const usingSkills = state.track === "skills" && !isLessonSyllabus();
     const stats = usingSkills ? skillStats : selectionGradeStatsValue;
     const currentPercent = usingSkills ? percent(skillStats.answered, skillStats.total) : selectionCompletionPercent(state.grade);
-    const unitLabel = usingSkills ? "skills" : isLessonSyllabus() ? "lessons" : state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections";
+    const unitLabel = usingSkills || state.track === "skills" ? "skills" : isLessonSyllabus() ? "lessons" : state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections";
     return `
       <section class="dashboard-shell app-home grade-${state.grade}">
         <section class="hero-band app-home-summary">
@@ -1228,7 +1229,7 @@
         </nav>
 
         <section class="dashboard-grid app-tab-panel">
-          ${isLessonSyllabus() && state.track === "skills" ? renderIntoSkillsComingSoon() : state.track === "skills" ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
+          ${state.track === "skills" && !isLessonSyllabus() ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
         </section>
 
         ${renderSecondaryFooter()}
@@ -1373,19 +1374,20 @@
           <span class="module-code rose">MV</span>
           <span class="status-pill ${selection ? "ready" : "planned"}">${selection ? "Ready" : "Planned"}</span>
         </div>
-        <h3>Grade ${state.grade} ${state.track === "grammar" ? "Grammar" : state.track === "spelling" ? "Spelling" : "Selection"} Assessments</h3>
+        <h3>Grade ${state.grade} ${state.track === "grammar" ? "Grammar" : state.track === "spelling" ? "Spelling" : state.track === "skills" ? "Reading Skills" : "Selection"} Assessments</h3>
         <p>${selection ? (isLessonSyllabus()
-          ? state.track === "grammar" ? `${syllabusLabel()} grammar lessons by topic, with leveled practice and standardized tests.`
+          ? state.track === "skills" ? `${syllabusLabel()} reading skills, one skill at a time, with original texts, leveled practice and standardized tests.`
+            : state.track === "grammar" ? `${syllabusLabel()} grammar lessons by topic, with leveled practice and standardized tests.`
             : state.track === "spelling" ? (isObelas() ? "Obelas spelling lessons from each lesson's spelling pattern, with leveled practice and standardized tests." : "HMH Into Reading spelling lessons from the exact word lists, with leveled practice and standardized tests.")
             : `${syllabusLabel()} reading lessons, one lesson for each text, with leveled practice and standardized tests.`
           : `${escapeHtml(selection.curriculum)} selections by unit and week, with leveled practice and standardized tests.`) : "Publisher stories, paired passages, vocabulary, and spelling-linked reading checks."}</p>
         ${selection ? `
           <div class="module-metrics">
-            <span>${gradeSelections.length} ${isLessonSyllabus() || state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
+            <span>${gradeSelections.length} ${state.track === "skills" ? "skills" : isLessonSyllabus() || state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
             <span>${formatNumber(stats.total)} questions</span>
             <span>${stats.answered}/${stats.total} answered</span>
           </div>
-          <button class="module-action primary" type="button" data-action="open-selection" data-selection="${escapeHtml(selection.selection_id)}">Continue Current Selection</button>
+          <button class="module-action primary" type="button" data-action="open-selection" data-selection="${escapeHtml(selection.selection_id)}">Continue Current ${state.track === "skills" ? "Skill" : "Selection"}</button>
         ` : ""}
       </article>
 
@@ -1404,6 +1406,7 @@
   }
 
   function selectionPlaceLabel(selection) {
+    if (selection.track === "skills") return selection.skill || selection.title;
     if (selection.syllabus === "obelas") return `Unit ${selection.unit} · Lesson ${selection.lesson || selection.week || ""}`.trim();
     if (selection.syllabus === "into") {
       if (selection.lesson_number) return `Lesson ${selection.lesson_number} · Module ${selection.module || ""}`.trim();
@@ -1413,6 +1416,7 @@
     return `Unit ${selection.unit} - Week ${selection.week}`;
   }
   function selectionCodeLabel(selection) {
+    if (selection.track === "skills") return "RS";
     if (selection.syllabus === "obelas") return `U${selection.unit}·L${selection.lesson || selection.week || 1}`;
     if (selection.syllabus === "into") {
       if (selection.lesson_number) return `L${selection.lesson_number}`;
@@ -1706,7 +1710,7 @@
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
             ${categoryTab(question)}
-            ${question.illustration_src && (window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)?.[question.illustration_src] ? `<img class="question-illustration" src="${(window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)[question.illustration_src]}" alt="" loading="lazy">` : ""}
+            ${question.illustration_src && (window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)?.[question.illustration_src] ? `<figure class="question-figure"><img class="question-illustration" src="${(window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)[question.illustration_src]}" alt="${escapeHtml(question.visual_alt || "")}" loading="lazy">${question.visual_caption ? `<figcaption>${escapeHtml(question.visual_caption)}</figcaption>` : ""}</figure>` : ""}
             ${question.excerpt ? `<p class="question-excerpt">${richText(question.excerpt)}</p>` : ""}
             <p>${richText(question.stem)}</p>
           </div>
@@ -1870,7 +1874,7 @@
           <div class="listen-row"><button class="listen-button" type="button" data-speak-question="${escapeHtml(question.item_id)}">Listen</button>${voicePickerHtml()}</div>
           <div>
             <span class="question-count">Question ${index + 1} of ${total}</span>
-            ${question.illustration_src && (window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)?.[question.illustration_src] ? `<img class="question-illustration" src="${(window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)[question.illustration_src]}" alt="" loading="lazy">` : ""}
+            ${question.illustration_src && (window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)?.[question.illustration_src] ? `<figure class="question-figure"><img class="question-illustration" src="${(window.GS_ILLUSTRATIONS||window.G1_GS_ILLUSTRATIONS)[question.illustration_src]}" alt="${escapeHtml(question.visual_alt || "")}" loading="lazy">${question.visual_caption ? `<figcaption>${escapeHtml(question.visual_caption)}</figcaption>` : ""}</figure>` : ""}
             ${question.excerpt ? `<p class="question-excerpt">${richText(question.excerpt)}</p>` : ""}
             <p>${richText(question.stem)}</p>
           </div>
@@ -2586,7 +2590,6 @@
     if (action === "intro-track") {
       const track = ["selections", "skills", "grammar", "spelling"].includes(actionButton.dataset.track)
         ? actionButton.dataset.track : "selections";
-      if (isLessonSyllabus() && track === "skills") { showToast(`${syllabusLabel()} Reading Skills is coming soon`); return; }
       state.track = track;
       state.introDone = true;
       state.view = "dashboard";
@@ -2603,7 +2606,7 @@
         reloadWithoutIntro();
         return;
       }
-      if (track === "skills") {
+      if (track === "skills" && !isLessonSyllabus()) {
         state.skillId = firstSkillForGrade(state.grade)?.skill_id || state.skillId;
       } else {
         const first = currentGradeSelections()[0];
@@ -2628,8 +2631,8 @@
     if (action === "track") {
       state.track = ["selections","grammar","spelling"].includes(actionButton.dataset.track) ? actionButton.dataset.track : "skills";
       if (!loadedDataMatches()) { state.view = "dashboard"; saveState(); reloadWithoutIntro(); return; }
-      if ((state.track === "grammar" || state.track === "spelling")) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
-      if (state.track === "skills") {
+      if ((state.track === "grammar" || state.track === "spelling" || (state.track === "skills" && isLessonSyllabus()))) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
+      if (state.track === "skills" && !isLessonSyllabus()) {
         state.skillId = (skillsForGrade(state.grade).find((skill) => skill.skill_id === state.skillId) || firstSkillForGrade(state.grade))?.skill_id || state.skillId;
       }
       state.view = "dashboard";
