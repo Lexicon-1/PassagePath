@@ -2750,11 +2750,8 @@
     }
 
     if (action === "practice-next-question") {
-      const { item } = currentSkillItem();
-      if (item && !itemProgress(item.question.item_id)) {
-        showToast("Choose an answer first");
-        return;
-      }
+      // Free navigation: Next works whether or not the question is answered
+      // (same as the selection player; students may skip and come back).
       moveSkillQuestion(1);
       return;
     }
