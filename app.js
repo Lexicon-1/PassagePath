@@ -16,7 +16,7 @@
   const premiumLevelStart = 4;
   const liveGrades = [1, 2, 3, 4, 5];
   const intoGrades = [1, 2, 3, 4, 5, 6];
-  const obelasGrades = [1]; // Obelas Level 1 live (v164); higher levels coming soon
+  const obelasGrades = [1, 2]; // Obelas Levels 1-2 live (v165); higher levels coming soon
   const defaultGrade = 4;
   const commercialConfig = window.PASSAGEPATH_COMMERCIAL_CONFIG || {
     APP_NAME: "PassagePath",
@@ -165,6 +165,9 @@
     ...intoSetsOf(window.OBELAS_G1_READING).map((set, i) => normalizeIntoSet(set, "selections", 1, i, "obelas")),
     ...intoSetsOf(window.OBELAS_G1_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 1, i, "obelas")),
     ...intoSetsOf(window.OBELAS_G1_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 1, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G2_READING).map((set, i) => normalizeIntoSet(set, "selections", 2, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G2_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 2, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G2_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 2, i, "obelas")),
   ];
   const selections = [...(selectionsData.selections || []), ...intoSelections, ...obelasSelections];
   const isInto = () => state.syllabus === "into";
@@ -1124,8 +1127,8 @@
           <small>Grades 1–6 live · reading, grammar &amp; spelling · video lessons included</small>
         </button>
         <button class="intro-card intro-obelas${isObelas() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="obelas" aria-pressed="${isObelas()}">
-          <span class="intro-badge">LIVE · GRADE 1</span><b>Obelas</b>
-          <small>Grade 1 live · reading, grammar &amp; spelling · Reading Skills coming soon</small>
+          <span class="intro-badge">LIVE · GRADES 1–2</span><b>Obelas</b>
+          <small>Grades 1–2 live · reading, grammar &amp; spelling · Reading Skills coming soon</small>
         </button>
 
         <h2 class="intro-step">2 · Choose your grade</h2>
