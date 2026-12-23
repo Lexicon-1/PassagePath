@@ -12,6 +12,7 @@
   const submittedSelectionTestKey = "passagePathSubmittedSelectionTests";
   const accountStateKey = "passagePathAccountState";
   const pendingPurchaseKey = "passagePathPendingPurchase";
+  const masteryKey = "passagePathMasteryV1"; // per syllabus|grade|skill, this device only
   const freeLevelLimit = 3;
   const premiumLevelStart = 4;
   const liveGrades = [1, 2, 3, 4, 5];
@@ -131,7 +132,7 @@
       reading_skill: set.reading_skill || set.skill || "",
       reading_strategy: set.reading_strategy || set.strategy || "",
       vocabulary: set.vocabulary || set.power_words || set.words || set.spelling_words || [],
-      text_policy: set.text_policy || (track === "skills" ? "Original short texts written for this reading skill, with leveled questions and text evidence." : syllabus === "obelas" ? "Short assessment excerpts and questions only. Read the full text in your Obelas student book, then answer using text evidence." : "Short assessment excerpts and questions only. Read the full text in your licensed HMH Into Reading materials, then answer using text evidence."),
+      text_policy: set.text_policy || (track === "skills" ? "Original short texts written for this reading skill, with mastery questions and text evidence." : syllabus === "obelas" ? "Short assessment excerpts and questions only. Read the full text in your Obelas student book, then answer using text evidence." : "Short assessment excerpts and questions only. Read the full text in your licensed HMH Into Reading materials, then answer using text evidence."),
       read_aloud: set.read_aloud || (track === "skills" ? `${set.title || topic}. Read each short text, then answer each question.` : `${set.title || topic || (syllabus === "obelas" ? "Obelas" : "Into Reading")}. Read the full text in your book, then answer each question.`),
       assessment_levels,
       standardized_test: std ? {
@@ -203,6 +204,8 @@
     selectionLevel: 1,
     selectionStage: "detail",
     selectionQuestionIndex: 0,
+    skillMode: "mastery", // skills: "mastery" path, or "standardized" separate check
+    standardizedReturn: "detail", // where Back from a standardized check lands
     infoPage: defaultInfoPage,
     infoReturn: null,
   };
@@ -224,12 +227,63 @@
   } catch (e) { /* storage blocked: intro simply shows on each load */ }
   const showIntroOnOpen = !requestedInfoPage && !skipIntroOnce;
   if (showIntroOnOpen) state.view = "intro";
-  let progress = readJson(progressKey, {});
-  let selectionProgress = readJson(selectionProgressKey, {});
-  let premiumUnlocked = readJson(unlockKey, false);
-  let submittedSelectionTests = readJson(submittedSelectionTestKey, {});
+  // Corrupt/legacy storage must never wedge the players: every progress
+  // store is coerced to a plain object before use.
+  const plainObject = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
+  let progress = plainObject(readJson(progressKey, {}));
+  let selectionProgress = plainObject(readJson(selectionProgressKey, {}));
+  let premiumUnlocked = readJson(unlockKey, false) === true;
+  let submittedSelectionTests = plainObject(readJson(submittedSelectionTestKey, {}));
   let accountState = normalizeAccountState(readJson(accountStateKey, {}));
   let pendingPurchase = readJson(pendingPurchaseKey, null);
+  let masteryProgress = plainObject(readJson(masteryKey, {}));
+  // Answer records are re-derived from their selection, as mastery
+  // answers already are (pass 8): a corrupt/legacy record such as
+  // {selected: <wrong>, correct: true} used to count as a correct
+  // standardized/level answer in every score, and a non-object record
+  // counted as answered. Only ids in the loaded data are touched —
+  // records for other lazy-loaded grades/tracks stay untouched until
+  // that group loads — and an id shared by questions with different
+  // keys/choices is ambiguous, so its record is left alone rather
+  // than graded against the wrong question (pass 7 isolation).
+  function sanitizeAnswerRecords(store) {
+    const byId = new Map();
+    const note = (question) => {
+      if (!question?.item_id || !question.choices
+        || typeof question.choices !== "object" || Array.isArray(question.choices)) return;
+      const signature = `${question.correct_choice}|${Object.keys(question.choices).sort().join(",")}`;
+      const existing = byId.get(question.item_id);
+      if (existing && existing.signature !== signature) existing.ambiguous = true;
+      else if (!existing) byId.set(question.item_id, { question, signature, ambiguous: false });
+    };
+    selections.forEach((selection) => selectionAllQuestions(selection).forEach(note));
+    skillPackages.forEach((skill) => {
+      (skill.units || []).forEach((unit) => flatSkillItems(unit)
+        .forEach((entry) => note(entry.question)));
+      (skill.standardized_test?.passages || []).forEach((passage) =>
+        (passage.questions || []).forEach(note));
+      (skill.standardized_test?.questions || []).forEach(note);
+    });
+    Object.entries(store).forEach(([id, record]) => {
+      const known = byId.get(id);
+      if (!known || known.ambiguous) return;
+      if (!record || typeof record !== "object" || Array.isArray(record)) {
+        delete store[id];
+        return;
+      }
+      const selected = typeof record.selected === "string"
+        && known.question.choices[record.selected] != null ? record.selected : null;
+      store[id] = {
+        ...(selected ? { selected } : {}),
+        correct: selected ? selected === known.question.correct_choice : false,
+        ...(typeof record.answered_at === "string"
+          ? { answered_at: record.answered_at } : {}),
+      };
+    });
+    return store;
+  }
+  progress = sanitizeAnswerRecords(progress);
+  selectionProgress = sanitizeAnswerRecords(selectionProgress);
   let activeUtterance = null;
   let lastScreenName = "";
   let introGradeChosen = false;
@@ -285,6 +339,11 @@
     return skillsForGrade(grade)[0] || skillPackages[0] || null;
   }
 
+  function finiteNumber(value, fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
+  }
+
   function normalizeState(value) {
     const requestedGrade = Number(value?.grade) || defaultGrade;
     const syllabus = value?.syllabus === "into" || value?.syllabus === "obelas" ? value.syllabus : "myview";
@@ -304,15 +363,26 @@
       syllabus,
       introDone: value?.introDone === true,
       filmSeen: value?.filmSeen === true,
-      view: requestedView === "practice" || requestedView === "selection" || requestedView === "info" || requestedView === "intro" ? requestedView : (value?.introDone === true ? "dashboard" : "intro"),
-      level: Math.min(11, Math.max(1, Number(value?.level) || 1)),
-      passage: Math.max(0, Number(value?.passage) || 0),
-      skillQuestionIndex: Math.max(0, Number(value?.skillQuestionIndex) || 0),
+      // A restored mastery/practice view without the skills track is a
+      // dead end (empty player, no Back): fall back to the dashboard.
+      view: (["practice","selection","info","intro","mastery"].includes(requestedView)
+        && !(("mastery" === requestedView || "practice" === requestedView) && value?.track !== "skills"))
+        ? requestedView : (value?.introDone === true ? "dashboard" : "intro"),
+      skillMode: value?.skillMode === "standardized" ? "standardized" : "mastery",
+      standardizedReturn: value?.standardizedReturn === "mastery" ? "mastery" : "detail",
+      // Indices/levels must be finite integers: a corrupt float index
+      // (1.5) indexed questions[1.5] === undefined and crashed the
+      // player render on boot (pass 7), and a corrupt 1e999 parses to
+      // Infinity, which clamped to the top level / saved back as null
+      // (pass 8).
+      level: Math.min(11, Math.max(1, Math.floor(finiteNumber(value?.level, 1)))),
+      passage: Math.max(0, Math.floor(finiteNumber(value?.passage, 0))),
+      skillQuestionIndex: Math.max(0, Math.floor(finiteNumber(value?.skillQuestionIndex, 0))),
       selectionId: requestedSelection?.selection_id || gradeSelection,
       selectionMode: value?.selectionMode === "standardized" ? "standardized" : "level",
-      selectionLevel: Math.min(10, Math.max(1, Number(value?.selectionLevel) || 1)),
+      selectionLevel: Math.min(10, Math.max(1, Math.floor(finiteNumber(value?.selectionLevel, 1)))),
       selectionStage: value?.selectionStage === "assessment" ? "assessment" : "detail",
-      selectionQuestionIndex: Math.max(0, Number(value?.selectionQuestionIndex) || 0),
+      selectionQuestionIndex: Math.max(0, Math.floor(finiteNumber(value?.selectionQuestionIndex, 0))),
       infoPage: requestedInfoPage,
       infoReturn: sanitizeInfoReturn(value?.infoReturn),
     };
@@ -324,7 +394,7 @@
     clean.view = clean.view === "practice" || clean.view === "selection" ? clean.view : "dashboard";
     clean.infoPage = defaultInfoPage;
     clean.infoReturn = null;
-    clean.scrollY = Math.max(0, Number(value.scrollY) || 0);
+    clean.scrollY = Math.max(0, finiteNumber(value.scrollY, 0));
     return clean;
   }
 
@@ -337,8 +407,16 @@
     }
   }
 
+  function storageGet(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function storageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* preference stays in memory */ }
+  }
   function writeJson(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
+    // Storage full/blocked (quota, private mode) must not kill the tap
+    // handler mid-answer; progress simply stays in memory for the session.
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* in-memory only */ }
   }
 
   function getRequestedInfoPage() {
@@ -394,7 +472,7 @@
     };
     state = normalizeState(returnState);
     state.infoReturn = null;
-    const scrollY = Math.max(0, Number(returnState.scrollY) || 0);
+    const scrollY = Math.max(0, finiteNumber(returnState.scrollY, 0));
     saveState();
     if (options.clearRoute !== false) clearInfoRoute(true);
     stopSpeech(false);
@@ -404,11 +482,27 @@
 
   function normalizeAccountState(value) {
     const profile = value?.profile && value.profile.id ? value.profile : null;
+    // Corrupt entitlement ranges must not unlock: a stored 1e999
+    // level_to parses to Infinity and matched every level (pass 8).
+    // Finite ranges are clamped to the real level span; a missing
+    // bound keeps the matchers' existing defaults.
+    const entitlements = (Array.isArray(value?.entitlements) ? value.entitlements : [])
+      .filter((entry) => entry && typeof entry === "object" && !Array.isArray(entry)
+        && (entry.level_from == null || Number.isFinite(Number(entry.level_from)))
+        && (entry.level_to == null || Number.isFinite(Number(entry.level_to))))
+      .map((entry) => ({
+        ...entry,
+        ...(entry.level_from != null
+          ? { level_from: clamp(Math.floor(Number(entry.level_from)), 1, 11) } : {}),
+        ...(entry.level_to != null
+          ? { level_to: clamp(Math.floor(Number(entry.level_to)), 1, 11) } : {}),
+      }));
     return {
       status: profile ? "signed-in" : "guest",
       profile,
-      entitlements: Array.isArray(value?.entitlements) ? value.entitlements : [],
-      library: Array.isArray(value?.library) ? value.library : [],
+      entitlements,
+      library: Array.isArray(value?.library)
+        ? value.library.filter((entry) => entry && typeof entry === "object" && !Array.isArray(entry)) : [],
       progressSync: value?.progressSync || "local",
       lastSyncedAt: value?.lastSyncedAt || null,
     };
@@ -528,7 +622,7 @@
   function currentSkillItem() {
     const unit = currentUnit();
     const items = flatSkillItems(unit);
-    const index = clamp(state.skillQuestionIndex, 0, Math.max(0, items.length - 1));
+    const index = clamp(Math.floor(Number(state.skillQuestionIndex) || 0), 0, Math.max(0, items.length - 1));
     state.skillQuestionIndex = index;
     state.passage = items[index]?.passageIndex || 0;
     return { unit, items, index, item: items[index] || null };
@@ -572,6 +666,1118 @@
     const answered = questions.filter((question) => itemProgress(question.item_id));
     const correct = answered.filter((question) => itemProgress(question.item_id)?.correct).length;
     return { total: questions.length, answered: answered.length, correct, skillCount: gradeSkills.length };
+  }
+
+  // ---- Reading Skills mastery (v169, v169) ----
+  // IXL-style adaptive practice for ALL Reading Skills syllabi, replacing the
+  // fixed level picker for skills only. Reading/grammar/spelling players are
+  // untouched. Pure core below is DOM-free so Node can simulate it by
+  // extracting the marked block (build-mastery-all/scripts/).
+  /*MASTERY-CORE-START*/
+  // Curve tuned by simulation (scripts/mastery-curve-simulation.js +
+  // mastery-deep-simulation.js), pass 3 stricter: perfect ~44-48 answers
+  // to Mastered, steady 75-80% still progresses, but guessing / low
+  // accuracy and weak/struggling ability plateau low (see
+  // reports/engine-fix3.md for the simulated table). Challenge moves on
+  // recent accuracy, not streak luck: it rises after >=4 of the last 5
+  // answers correct, >=5 correct since the last rise (4 when the last 5
+  // are all correct), AND >=70% of the last 20 exposures correct — an
+  // exposure is a question answered or first skipped, so skipping the
+  // hard/unknown half cannot farm a rise. It drops only after <=2 of
+  // the last 5 answers correct; a skip never drops the challenge and
+  // Previous/Next are never gated. Gains/losses are steeply difficulty-
+  // weighted (easy correct earns little, easy mistakes cost more) and
+  // mastery has a ceiling per challenge level, so easy-question farming
+  // cannot inflate the score. Free cap 70% / challenge 3 KEPT pending
+  // Ahmad (ceiling at challenge 3 stays 70 so the cap stays reachable).
+  function mClamp(value, min, max) { return Math.min(max, Math.max(min, value)); }
+  function masteryCeiling(diff) {
+    return [0, 34, 47, 70, 73, 79, 84, 89, 94, 97, 100][mClamp(Math.round(diff) || 1, 1, 10)];
+  }
+  function newMasteryStore() {
+    return { score: 0, diff: 2, streak: 0, answered: 0, correct: 0,
+      history: [], cursor: -1, answers: {}, pendingSimilar: null, cycles: 0,
+      recent: [], sinceRise: 0, skipStreak: 0, seenCorrect: {},
+      exposure: [], skipCounted: {}, skipNotice: null };
+  }
+  // Exposure window: last 40 DISTINCT questions met (answered v=1/0,
+  // first-skipped v=-1). The rise rule and skip allowance read the last
+  // 20; the breadth ceiling reads all 40 so a lucky short window cannot
+  // burst through it. Meeting a question again (a later cycle re-serves
+  // it) replaces its old entry and moves it to the end, so the window
+  // always counts distinct questions at their latest state: answering
+  // a previously skipped question rewrites its entry wherever it sits,
+  // so coming back and trying it always helps — skipping is a
+  // deferral, not a permanent mark. (Pass 4: the old append-only
+  // window double-counted re-served questions across cycles and left a
+  // stale skipped entry behind after the question was answered.)
+  function masteryExposurePush(store, id, value) {
+    if (!Array.isArray(store.exposure)) store.exposure = [];
+    store.exposure = [...store.exposure.filter((entry) => entry && entry.id !== id),
+      { id, v: value }].slice(-40);
+  }
+  function masteryExposureAnswer(store, id, correct) {
+    masteryExposurePush(store, id, correct ? 1 : 0);
+  }
+  function masteryExposureRiseOk(store) {
+    const window20 = (Array.isArray(store.exposure) ? store.exposure : []).slice(-20);
+    if (window20.length < 5) return true; // legacy/new store: window still filling
+    const correct = window20.filter((entry) => entry && entry.v === 1).length;
+    return correct * 20 >= 14 * window20.length; // >=70% of exposures correct
+  }
+  // Breadth ceiling: a learner who never answers wrong (skip every
+  // unknown) could otherwise ratchet the challenge up on a lucky window
+  // and never drop. So mastery itself is capped by how much of what was
+  // met was actually tried, over the last 40 exposures. Trying skipped
+  // questions (or answering most new ones) clears the cap within one
+  // window; occasional skipping (about 1 in 10) is never capped.
+  function masterySkipCeiling(store) {
+    const window40 = Array.isArray(store.exposure) ? store.exposure : [];
+    if (window40.length < 10) return 100;
+    const skips = window40.filter((entry) => entry && entry.v === -1).length;
+    const rate = skips / window40.length;
+    return rate > 0.35 ? 47 : rate > 0.2 ? 70 : rate > 0.15 ? 85 : 100;
+  }
+  // Visible skip cost (pass 5): the -1 penalty and the breadth ceiling
+  // used to change/hold the score silently. The core now records a
+  // structured penalty notice the moment the -1 is actually applied
+  // (never for a free/replay/above-cap/floor skip, where no point was
+  // lost), and exposes the breadth state so the player can show a
+  // student-friendly note whenever that ceiling is the binding limiter.
+  // Notices never gate Previous/Next. A penalty notice lives until the
+  // next answer or navigation, so it is seen on the landing question
+  // (and survives a reload before that), then clears instead of going
+  // stale.
+  function masterySkipStatus(store, capDiff, capScore) {
+    const window40 = Array.isArray(store.exposure) ? store.exposure : [];
+    const skips40 = window40.filter((entry) => entry && entry.v === -1).length;
+    const ceiling = masterySkipCeiling(store);
+    const diffCeiling = masteryCeiling(mClamp(store.diff || 2, 1, capDiff || 10));
+    const scoreCap = typeof capScore === "number" ? capScore : 100;
+    const binding = ceiling < scoreCap && ceiling <= diffCeiling
+      && (store.score || 0) < scoreCap;
+    return { ceiling, skips40, total40: window40.length,
+      // Binding only when the breadth ceiling is below the plan/free cap
+      // and no higher than the challenge ceiling: otherwise another cap
+      // is what actually holds mastery, and blaming skips would mislead
+      // (e.g. a 70 breadth ceiling on the free 70 cap, or an 85 breadth
+      // ceiling while the challenge ceiling is still 70). Binding drives
+      // gain attribution; `near` drives the standing note (pass 6): a
+      // "pause ahead" banner at score 10 under an 85 ceiling nagged on
+      // every question long before the pause could bite. Within 5
+      // points the next correct gain can actually be cut, so the note
+      // appears then — and the penalty note / help copy disclose the
+      // policy in the meantime, so nothing is hidden.
+      binding, near: binding && (store.score || 0) >= ceiling - 5 };
+  }
+  function masteryPick(pool, store, capDiff, random, allowFar, avoidId) {
+    const rand = typeof random === "function" ? random : Math.random;
+    const seen = new Set(store.history || []);
+    // Answered-but-not-in-history items (pass 7): a premium question
+    // answered, pruned from history when the entitlement lapsed, then
+    // reachable again on re-unlock (or a data prune/return) used to be
+    // re-served locked — choices disabled, mastery counts once — and
+    // could consume a similar-next promise. Treat answered as seen;
+    // when only answered items remain the caller cycles, clearing
+    // answers, so exhaustion never dead-ends.
+    const unseen = (pool || []).filter((item) => item && !seen.has(item.id)
+      && !(store.answers || {})[item.id] && item.difficulty <= capDiff);
+    if (!unseen.length) return null; // pool exhausted (within the cap): caller starts a new cycle
+    let candidates = null;
+    let similar = false;
+    if (store.pendingSimilar) {
+      // Similar next: same sub-skill, NEVER harder than the missed question;
+      // closest to one step easier (tie: the harder of the two, so a
+      // same-difficulty similar beats a far-easier one instead of dropping
+      // the student several levels for one mistake).
+      const want = store.pendingSimilar;
+      const maxDiff = Math.min(capDiff, Number(want.maxDiff) || (Number(want.diff) || 1) + 1);
+      const same = unseen.filter((item) => item.focus === want.focus && item.difficulty <= maxDiff);
+      if (same.length) {
+        similar = true;
+        const targetDiff = Number(want.diff) || 1;
+        const bestDist = Math.min(...same.map((item) => Math.abs(item.difficulty - targetDiff)));
+        const closest = same.filter((item) => Math.abs(item.difficulty - targetDiff) === bestDist);
+        const bestDiff = Math.max(...closest.map((item) => item.difficulty));
+        candidates = closest.filter((item) => item.difficulty === bestDiff);
+      }
+    }
+    if (!candidates || !candidates.length) {
+      // Normal pick at the current challenge. If that band is exhausted,
+      // return null so the caller recycles the band instead of forcing a
+      // far-harder question on a struggling learner (or a trivial one on a
+      // strong learner) just because it is the only unseen item left.
+      // While a similar-next promise is armed but no similar item exists,
+      // the fallback pick is still never harder than the missed question.
+      const pendingCap = store.pendingSimilar
+        ? Math.min(capDiff, Number(store.pendingSimilar.maxDiff)
+          || (Number(store.pendingSimilar.diff) || 1) + 1)
+        : capDiff;
+      const capped = unseen.filter((item) => item.difficulty <= pendingCap);
+      if (!capped.length && store.pendingSimilar && !allowFar) return null; // cycle instead of harder
+      const pickable = capped.length ? capped : unseen;
+      const target = mClamp(store.diff || 2, 1, pendingCap);
+      candidates = pickable.filter((item) => item.difficulty === target);
+      if (!candidates.length) {
+        const easier = pickable.filter((item) => item.difficulty < target);
+        if (easier.length) {
+          const best = Math.max(...easier.map((item) => item.difficulty));
+          if (allowFar || target - best <= 2) candidates = easier.filter((item) => item.difficulty === best);
+        }
+      }
+      if (!candidates.length) {
+        const harder = pickable.filter((item) => item.difficulty > target);
+        if (harder.length) {
+          const best = Math.min(...harder.map((item) => item.difficulty));
+          if (allowFar || best - target <= 1) candidates = harder.filter((item) => item.difficulty === best);
+        }
+      }
+      if (!candidates.length) return null;
+    }
+    // Across a cycle boundary, never immediately re-serve the question
+    // just shown when an alternative exists.
+    if (avoidId && candidates.length > 1) {
+      const notAvoided = candidates.filter((item) => item.id !== avoidId);
+      if (notAvoided.length) candidates = notAvoided;
+    }
+    // Prefer a fresh passage (and, outside similar-next, a fresh sub-skill)
+    // over repeating the last shown question's text/task back-to-back.
+    const lastId = (store.history || [])[store.cursor];
+    const last = lastId ? (pool || []).find((item) => item.id === lastId) : null;
+    if (last && candidates.length > 1) {
+      const freshPassage = candidates.filter((item) => !item.passageKey || item.passageKey !== last.passageKey);
+      if (freshPassage.length) candidates = freshPassage;
+      if (!similar && candidates.length > 1) {
+        const freshFocus = candidates.filter((item) => item.focus !== last.focus);
+        if (freshFocus.length) candidates = freshFocus;
+      }
+    }
+    return candidates[Math.floor(rand() * candidates.length)] || candidates[0];
+  }
+  function masteryCurrentId(store) {
+    return store && store.cursor >= 0 ? (store.history || [])[store.cursor] || null : null;
+  }
+  function masterySimilarInPool(store, pool, capDiff) {
+    if (!store.pendingSimilar) return false;
+    const want = store.pendingSimilar;
+    const maxDiff = Math.min(capDiff, Number(want.maxDiff) || (Number(want.diff) || 1) + 1);
+    const seen = new Set(store.history || []);
+    return (pool || []).some((item) => item && !seen.has(item.id)
+      && !(store.answers || {})[item.id] // answered ghost is not a similar (pass 7)
+      && item.focus === want.focus && item.difficulty <= maxDiff);
+  }
+  function masteryAdvance(store, pool, capDiff, random, capScore) {
+    // Last skip's notice was shown on the landing question; clear it on
+    // real navigation (a new one may be set below). Serving the first
+    // question of an empty history is not navigation — a notice stored
+    // before a reload must survive until the student actually moves.
+    if (masteryCurrentId(store)) store.skipNotice = null;
+    // Free navigation: Next works answered or not (skip), and moving forward
+    // through already-shown questions never re-picks or repeats.
+    if (store.cursor < (store.history || []).length - 1) {
+      store.cursor += 1;
+      store.skipStreak = 0;
+      return masteryCurrentId(store);
+    }
+    // Nothing servable at this cap (empty pool, or every item is premium):
+    // return null WITHOUT starting a cycle, so renders cannot spin the
+    // cycle counter / rewrite storage on an empty state.
+    if (!(pool || []).some((item) => item && item.difficulty <= capDiff)) return null;
+    const currentId = masteryCurrentId(store);
+    const leavingUnanswered = Boolean(currentId && !(store.answers || {})[currentId]);
+    store.skipStreak = leavingUnanswered ? (store.skipStreak || 0) + 1 : 0;
+    // First skip of a question counts as an exposure (see header): it
+    // holds back challenge rises until the question is tried, and after
+    // 3 free skips in the last 20 exposures each further first-skip
+    // costs 1 mastery (never below 0, never eroding an above-cap earned
+    // score). Re-skipping an already-counted question, replaying history
+    // with Previous/Next, and leaving an answered question are all free;
+    // Next itself is never gated. The challenge never drops on a skip,
+    // so skipping cannot cycle down to easier questions either.
+    if (leavingUnanswered) {
+      if (!store.skipCounted || typeof store.skipCounted !== "object") store.skipCounted = {};
+      if (!store.skipCounted[currentId]) {
+        store.skipCounted[currentId] = 1;
+        masteryExposurePush(store, currentId, -1);
+        const skipsInWindow = store.exposure.slice(-20).filter((entry) => entry && entry.v === -1).length;
+        const scoreCap = typeof capScore === "number" ? capScore : 100;
+        if (skipsInWindow > 3 && store.score > 0 && store.score <= scoreCap) {
+          store.score = mClamp(store.score - 1, 0, scoreCap);
+          store.skipNotice = { kind: "penalty", amount: 1 };
+        }
+      }
+    }
+    // Similar-next from a skipped question: if no unseen similar item is
+    // left but an earlier skipped one fits, go straight to it.
+    if (store.pendingSimilar && !masterySimilarInPool(store, pool, capDiff)) {
+      const want = store.pendingSimilar;
+      const maxDiff = Math.min(capDiff, Number(want.maxDiff) || (Number(want.diff) || 1) + 1);
+      const byId = new Map((pool || []).map((item) => [item.id, item]));
+      const jump = (store.history || []).findIndex((id, index) => {
+        const item = byId.get(id);
+        return index !== store.cursor && item && !(store.answers || {})[id]
+          && item.focus === want.focus && item.difficulty <= maxDiff;
+      });
+      if (jump >= 0) {
+        store.cursor = jump;
+        store.pendingSimilar = null;
+        store.skipStreak = 0;
+        return masteryCurrentId(store);
+      }
+    }
+    // Skipped questions come back: after 4 skips in a row, Next returns to
+    // the oldest skipped question instead of serving a new one (it can be
+    // skipped again — Next is never gated). This stops skip-through-the-
+    // whole-band cycling and cherry-picking only known answers.
+    // A pending similar-next promise outranks the skip-return: if an
+    // unseen similar item exists (e.g. premium just unlocked it), Next
+    // must serve that similar question, not jump to the oldest skipped
+    // one and break the feedback promise. The skipped-similar jump
+    // above already handled the no-unseen-similar case.
+    if (store.skipStreak >= 4 && !masterySimilarInPool(store, pool, capDiff)) {
+      const jump = (store.history || []).findIndex((id, index) =>
+        index !== store.cursor && !(store.answers || {})[id]);
+      if (jump >= 0) {
+        store.cursor = jump;
+        store.skipStreak = 0;
+        return masteryCurrentId(store);
+      }
+    }
+    let similarConsumed = masterySimilarInPool(store, pool, capDiff);
+    let next = masteryPick(pool, store, capDiff, random, false);
+    if (!next) {
+      // No repeats until the challenge band is exhausted; then a fresh
+      // cycle: score/challenge kept, shown/answered cleared so items can be
+      // retried (seenCorrect survives, so re-answering a memorised item
+      // earns half gain). A pending similar-next survives the cycle so the
+      // promise made in the feedback still holds. allowFar is only a
+      // sparse-pool fallback so a pool with no in-band items never dead-ends.
+      const lastId = currentId;
+      store.history = []; store.cursor = -1; store.answers = {};
+      store.skipCounted = {}; // fresh cycle: questions met again count again
+      store.cycles = (store.cycles || 0) + 1;
+      similarConsumed = masterySimilarInPool(store, pool, capDiff);
+      next = masteryPick(pool, store, capDiff, random, false, lastId)
+        || masteryPick(pool, store, capDiff, random, true, lastId);
+      if (!next) return null;
+    }
+    // Only a genuinely similar pick consumes the promise; if none was
+    // available it stays armed, but expires after 6 new non-similar
+    // questions so a stale promise cannot hijack a much later pick.
+    if (similarConsumed) store.pendingSimilar = null;
+    else if (store.pendingSimilar) {
+      store.pendingSimilar.age = (store.pendingSimilar.age || 0) + 1;
+      if (store.pendingSimilar.age > 6) store.pendingSimilar = null;
+    }
+    store.history.push(next.id);
+    store.cursor = store.history.length - 1;
+    return next.id;
+  }
+  function masteryBack(store) {
+    if (store.cursor > 0) { store.skipNotice = null; store.cursor -= 1; }
+    store.skipStreak = 0;
+    return masteryCurrentId(store);
+  }
+  function masteryApplyAnswer(store, item, correct, capDiff, capScore) {
+    if (!item || (store.answers || {})[item.id]) return { counted: false, correct: Boolean(correct), delta: 0 };
+    store.skipNotice = null;
+    const scoreBefore = store.score || 0;
+    let skipCeilingApplied = null;
+    store.answered = (store.answered || 0) + 1;
+    store.skipStreak = 0;
+    masteryExposureAnswer(store, item.id, correct);
+    store.recent = [...(Array.isArray(store.recent) ? store.recent : []), correct ? 1 : 0].slice(-6);
+    const lastFive = store.recent.slice(-5);
+    const recentCorrect = lastFive.reduce((sum, value) => sum + value, 0);
+    let delta = 0;
+    // Earned mastery/challenge above the current cap (entitlement lapsed or
+    // owner unlock switched off) is preserved, never eroded by capped play:
+    // neither score nor challenge moves while above the cap.
+    const aboveCap = store.score > capScore;
+    if (correct) {
+      store.correct = (store.correct || 0) + 1;
+      store.streak = (store.streak || 0) + 1;
+      store.sinceRise = (store.sinceRise || 0) + 1;
+      if (!aboveCap) {
+        const ceiling = Math.min(capScore, masterySkipCeiling(store),
+          masteryCeiling(mClamp(store.diff || 2, 1, capDiff)));
+        // Steep difficulty weighting: an easy correct answer earns
+        // little, a hard one earns more — this is what lets a perfect
+        // run still master in ~44-48 while low-challenge accuracy
+        // plateaus low instead of inflating.
+        let gain = Math.max(1, Math.round((100 - store.score) * 0.07 * (0.42 + 0.08 * item.difficulty)));
+        // Re-answering a question answered correctly within the last 12
+        // answers is partly memorised (tiny-pool / cycle farming): half
+        // gain. A repeat after a real gap earns full gain — decaying every
+        // repeat forever stalls genuinely improving slow learners, whose
+        // band recycles after 24-48 answers (simulation-verified).
+        const lastCorrectAt = store.seenCorrect ? store.seenCorrect[item.id] : undefined;
+        if (typeof lastCorrectAt === "number" && store.answered - lastCorrectAt <= 12 && gain > 1) {
+          gain = Math.max(1, Math.floor(gain / 2));
+        }
+        delta = Math.max(0, Math.min(gain, ceiling - store.score));
+        // Record when the breadth ceiling (not the plan/free cap or the
+        // challenge ceiling) is what cut this gain, so feedback can say
+        // so plainly instead of a generic "top of this challenge level"
+        // that also fired when skips were not the limiter at all.
+        const breadth = masterySkipStatus(
+          { ...store, score: scoreBefore }, capDiff, capScore);
+        if (breadth.binding && delta < gain) skipCeilingApplied = breadth.ceiling;
+        store.score = mClamp(store.score + delta, 0, capScore);
+      }
+      if (!store.seenCorrect || typeof store.seenCorrect !== "object") store.seenCorrect = {};
+      store.seenCorrect[item.id] = store.answered;
+      // Pass 6: entries older than the 12-answer repeat window can
+      // never affect a future gain again; keeping them grew the
+      // persisted store without bound across cycles. Prune to the
+      // live window (at most 12 entries, one per answer count).
+      Object.keys(store.seenCorrect).forEach((id) => {
+        if (!(store.seenCorrect[id] >= store.answered - 11)) delete store.seenCorrect[id];
+      });
+      // Challenge rises on sustained recent accuracy, not streak luck,
+      // and only when most questions met (answered or first-skipped)
+      // were answered correctly — cherry-picking known answers while
+      // skipping the rest holds the challenge (and its ceiling) down.
+      // Five correct in a row may rise one answer sooner, which keeps
+      // a perfect run at ~44-48 to Mastered under the stricter curve.
+      if (!aboveCap && lastFive.length >= 5 && recentCorrect >= 4
+        && store.sinceRise >= (recentCorrect === 5 ? 4 : 5)
+        && masteryExposureRiseOk(store) && (store.diff || 2) < capDiff) {
+        store.diff = mClamp((store.diff || 2) + 1, 1, capDiff);
+        store.sinceRise = 0;
+      }
+      // A correct answer on a different sub-skill does not cancel the
+      // similar-next promise made after a mistake; only practising that
+      // same sub-skill correctly does.
+      if (store.pendingSimilar && store.pendingSimilar.focus === item.focus) {
+        store.pendingSimilar = null;
+      }
+    } else {
+      store.streak = 0;
+      if (!aboveCap) {
+        // Mistakes cost more than before, and more on easy questions
+        // than hard ones: low accuracy at low challenge now plateaus
+        // low, while a steady 75-80% at rising challenge still gains.
+        const baseLoss = store.score >= 90 ? 6 : store.score >= 70 ? 5 : store.score >= 40 ? 4 : 2;
+        const loss = Math.max(1, Math.round(baseLoss * (1.18 - 0.055 * item.difficulty)));
+        delta = -Math.min(loss, store.score);
+        store.score = mClamp(store.score + delta, 0, capScore);
+      }
+      // One mistake brings a similar easier question; the challenge level
+      // itself drops only when recent accuracy is genuinely low.
+      if (!aboveCap && lastFive.length >= 5 && recentCorrect <= 2
+        && (store.diff || 2) <= capDiff) {
+        store.diff = mClamp((store.diff || 2) - 1, 1, capDiff);
+      }
+      // Next new question: similar — same sub-skill, same/easier challenge.
+      store.pendingSimilar = { focus: item.focus, age: 0,
+        diff: mClamp(item.difficulty - 1, 1, capDiff), maxDiff: item.difficulty };
+    }
+    store.answers[item.id] = { correct: Boolean(correct), delta,
+      ...(skipCeilingApplied !== null ? { skipCeiling: skipCeilingApplied } : {}) };
+    return { counted: true, correct: Boolean(correct), delta,
+      ...(skipCeilingApplied !== null ? { skipCeiling: skipCeilingApplied } : {}) };
+  }
+  /*MASTERY-CORE-END*/
+
+  const MASTERY_FREE_CAP_DIFF = freeLevelLimit; // challenge > 3 needs the existing premium unlock
+  const MASTERY_FREE_CAP_SCORE = 70; // honest free cap: Mastered (100) needs harder challenge
+
+  function masteryNormalizeFocus(value) {
+    // Tag spellings vary across syllabi/files ("character-trait" vs
+    // "character trait" vs "plot: problem"); without normalization the
+    // same sub-skill fragments into separate similar-next pools.
+    return String(value || "").toLowerCase().trim()
+      .replace(/[\s_:\-]+/g, " ").replace(/[^a-z0-9 ]/g, "")
+      .replace(/\s+/g, " ").trim();
+  }
+  function masteryDerivedFocus(question) {
+    // Only used when the data carries no real focus/sub-skill tag (sets-shape
+    // category is the skill name itself). Keyword buckets from the stem make
+    // "similar next" mean same task type; weaker than real tags, by design.
+    // Specific task words first: the old order let "first/last/before"
+    // swallow main-idea, vocabulary and text-feature stems into sequence.
+    const stem = String(question.stem || question.question || "").toLowerCase();
+    const rules = [
+      ["text_feature", /caption|heading|diagram|chart|map|picture|photo|label|sidebar|bold|glossary|index/],
+      ["vocabulary", /means?|meaning|word .* (shows|tells)|synonym|antonym|definition/],
+      ["author_purpose", /author|purpose|point of view|persuade|inform|entertain/],
+      ["main_idea", /main idea|central idea|mostly about|best title|best summary|summar/],
+      ["evidence", /evidence|detail (shows|supports|tells)|which sentence|supports the idea/],
+      ["compare", /same|different|alike|compare|both|contrast/],
+      ["prediction", /predict|will happen|might happen|next time/],
+      ["sequence", /sequence|in order|order of|what order|what happens first|which .* first|first .* then|before .* after|beginning .* end/],
+      ["inference", /infer|can you tell|probably|most likely|conclude|why does|why did|how does .* feel/],
+      ["character_setting", /character|setting|where does|trait|feels|problem|solution/],
+    ];
+    for (const [focus, pattern] of rules) if (pattern.test(stem)) return `derived:${focus}`;
+    return "derived:detail";
+  }
+  function masteryFocusOf(question, skillTitle) {
+    const tagged = question.focus || question.sub_skill || question.subskill
+      || question.mastery?.focus || question.mastery?.sub_skill;
+    if (tagged && masteryNormalizeFocus(tagged)) return masteryNormalizeFocus(tagged);
+    const category = String(question.category || "");
+    if (category && category !== skillTitle
+      && !["close_read", "first_read", "vocabulary"].includes(category)
+      && masteryNormalizeFocus(category)) return masteryNormalizeFocus(category);
+    return masteryDerivedFocus(question);
+  }
+  function masteryItem(question, difficulty, passage, excerptInQuestion, skillTitle) {
+    return {
+      id: question.item_id,
+      question,
+      difficulty: clamp(Math.round(Number(question.difficulty_level || question.difficulty
+        || question.mastery?.difficulty_level) || difficulty || 1), 1, 10),
+      focus: masteryFocusOf(question, skillTitle),
+      passageTitle: passage?.title || skillTitle || "Reading Skill",
+      passageText: passage?.passage_text || passage?.text || question.excerpt || "",
+      passageReadAloud: passage?.passage_read_aloud || passage?.passage_text || question.excerpt || "",
+      excerptInQuestion: Boolean(excerptInQuestion),
+      passageKey: passage?.passage_id || passage?.title
+        || String(question.excerpt || "").slice(0, 80) || question.item_id,
+    };
+  }
+  // Descriptors are rebuilt on every dashboard render otherwise (thousands
+  // of items + focus derivation on a phone); data is static per page load.
+  const masteryDescriptorCache = new Map();
+  function masteryPoolClean(pool) {
+    const seen = new Set();
+    return pool.filter((item) => {
+      const q = item.question;
+      if (!item.id || seen.has(item.id)) return false; // duplicate ids break history/answers keying
+      if (!q || !(q.stem || q.question) || !q.choices || !q.choices[q.correct_choice]) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }
+  function masteryDescriptorSavvas(skill) {
+    if (!skill) return null;
+    const cacheKey = `myview|g${skill.grade}|${skill.skill_id}`;
+    if (masteryDescriptorCache.has(cacheKey)) return masteryDescriptorCache.get(cacheKey);
+    const pool = [];
+    (skill.units || []).filter((unit) => Number(unit.level) <= 10).forEach((unit) => {
+      (unit.passages || []).forEach((passage) => {
+        (passage.questions || []).filter((q) => !q.retired).forEach((q) => {
+          pool.push(masteryItem(q, unit.level, passage, true, skill.skill));
+        });
+      });
+    });
+    const stdUnit = (skill.units || []).find((unit) => Number(unit.level) === 11);
+    const standardizedCount = stdUnit
+      ? (stdUnit.passages || []).reduce((sum, p) => sum + (p.questions || []).length, 0)
+      : (skill.standardized_test?.passages || []).reduce((sum, p) => sum + (p.questions || []).length, 0);
+    const descriptor = { kind: "savvas", key: cacheKey, id: skill.skill_id,
+      title: skill.skill, description: skill.description || "", code: skill.code || "RS",
+      grade: Number(skill.grade), pool: masteryPoolClean(pool), standardizedCount, skill };
+    descriptor.byId = new Map(descriptor.pool.map((item) => [item.id, item]));
+    masteryDescriptorCache.set(cacheKey, descriptor);
+    return descriptor;
+  }
+  function masteryDescriptorSelection(selection) {
+    if (!selection) return null;
+    const cacheKey = `${selection.syllabus || state.syllabus}|g${selection.grade}|${selection.selection_id}`;
+    if (masteryDescriptorCache.has(cacheKey)) return masteryDescriptorCache.get(cacheKey);
+    const pool = [];
+    (selection.assessment_levels || []).forEach((level) => {
+      (level.questions || []).filter((q) => !q.retired).forEach((q) => {
+        pool.push(masteryItem(q, level.level, null, false, selection.title));
+      });
+    });
+    const descriptor = { kind: "selection", key: cacheKey,
+      id: selection.selection_id, title: selection.title,
+      description: selection.text_policy || "", code: "RS", grade: Number(selection.grade),
+      pool: masteryPoolClean(pool),
+      standardizedCount: (selection.standardized_test?.questions || []).length, selection };
+    descriptor.byId = new Map(descriptor.pool.map((item) => [item.id, item]));
+    masteryDescriptorCache.set(cacheKey, descriptor);
+    return descriptor;
+  }
+  function masteryDescriptorsForGrade() {
+    if (state.track !== "skills") return [];
+    if (!isLessonSyllabus()) return skillsForGrade(state.grade).map(masteryDescriptorSavvas).filter(Boolean);
+    return currentGradeSelections().map(masteryDescriptorSelection).filter(Boolean);
+  }
+  function currentMasteryDescriptor() {
+    if (state.track !== "skills") return null;
+    if (!isLessonSyllabus()) return masteryDescriptorSavvas(currentSkillPackage());
+    const selection = currentSelection();
+    return selection && selectionTrack(selection) === "skills" ? masteryDescriptorSelection(selection) : null;
+  }
+  function masteryCap(descriptor) {
+    // Cap = highest CONTIGUOUS challenge level the learner can access
+    // from the free levels up; the score cap is that challenge's
+    // ceiling (free 3 -> 70% KEPT pending Ahmad, full premium 10 ->
+    // 100%). Pass 4: the old binary check (access to level 4 = full
+    // unlock) leaked challenge 7-10 / Mastered to a partial
+    // entitlement covering only levels 4-6, and denied any rise to
+    // one covering only 7-10. Contiguous derivation keeps both
+    // honest; the shipped 4-10 products are unchanged.
+    const accessible = (level) => descriptor?.kind === "savvas"
+      ? canAccessSkillLevel(level, descriptor.skill, descriptor.grade)
+      : descriptor?.selection ? canAccessSelectionLevel(descriptor.selection, level) : false;
+    let capDiff = MASTERY_FREE_CAP_DIFF;
+    while (capDiff < 10 && accessible(capDiff + 1)) capDiff += 1;
+    return { unlocked: capDiff >= 10, capDiff,
+      capScore: capDiff <= MASTERY_FREE_CAP_DIFF
+        ? MASTERY_FREE_CAP_SCORE : masteryCeiling(capDiff) };
+  }
+  function masteryStoreFor(descriptor, create = false) {
+    if (!descriptor) return newMasteryStore();
+    let store = masteryProgress[descriptor.key];
+    if (!store || typeof store !== "object" || Array.isArray(store)) {
+      store = newMasteryStore();
+      if (create) masteryProgress[descriptor.key] = store;
+      return store;
+    }
+    // Full sanitization: corrupt/legacy fields must not render as NaN,
+    // wedge navigation, or farm mastery through malformed answers.
+    // Pass 8: a stored 1e999 parses to Infinity — score clamped to a
+    // corrupt 100% Mastered, answered/streak/cycles rendered as
+    // "Infinity" and saved back as null. Non-finite reads as absent.
+    const nonNegInt = (value) => Math.max(0, Math.floor(finiteNumber(value, 0)));
+    // Score/delta are integers by construction; a corrupt float used
+    // to render as "42.6%" / "+2.6 mastery" forever (pass 7).
+    store.score = clamp(Math.round(finiteNumber(store.score, 0)), 0, 100);
+    store.diff = clamp(Math.round(finiteNumber(store.diff, 2)) || 2, 1, 10);
+    store.streak = nonNegInt(store.streak);
+    store.answered = nonNegInt(store.answered);
+    store.correct = Math.min(nonNegInt(store.correct), store.answered);
+    store.cycles = nonNegInt(store.cycles);
+    // History ids outside the loaded pool (retired/renamed questions)
+    // are pruned here, not only when the player opens: dashboard-only
+    // visits used to persist unbounded ghost history (pass 8). An
+    // empty/unloaded pool prunes nothing, so a data-load failure
+    // cannot wipe the student's place. Above-cap pool ids stay —
+    // ensureMasteryCurrent owns the lapse landing.
+    const poolLoaded = Boolean(descriptor.pool.length && descriptor.byId);
+    const rawHistory = Array.isArray(store.history) ? store.history : [];
+    const rawCursor = Number.isInteger(store.cursor) ? store.cursor : rawHistory.length - 1;
+    const seenHistory = new Set();
+    const keptHistory = [];
+    let keptCursor = -1;
+    rawHistory.forEach((id, index) => {
+      if (typeof id !== "string" || !id || seenHistory.has(id)) return;
+      if (poolLoaded && !descriptor.byId.has(id)) return;
+      seenHistory.add(id);
+      if (index <= rawCursor) keptCursor = keptHistory.length;
+      keptHistory.push(id);
+    });
+    store.history = keptHistory;
+    store.cursor = clamp(keptCursor, -1, store.history.length - 1);
+    const answers = {};
+    if (store.answers && typeof store.answers === "object" && !Array.isArray(store.answers)) {
+      Object.entries(store.answers).forEach(([id, saved]) => {
+        // Answers for ids outside the current pool (retired/renamed
+        // questions) are dead weight that grew without bound; prune
+        // them when the pool is loaded (pass 7). Pool answers pruned
+        // from history by a lapse are kept — the core treats them as
+        // seen, so they cannot be re-served locked or re-farmed.
+        if (poolLoaded && !descriptor.byId.has(id)) return;
+        if (saved && typeof saved === "object") {
+          // A stored selection that is not one of the item's choices
+          // (corrupt/legacy) is dropped, and correctness is re-derived
+          // from a valid selection so feedback can never say Correct
+          // over a wrong highlighted choice (pass 8). The answer
+          // record itself stays, so the question cannot be re-farmed.
+          const item = poolLoaded ? descriptor.byId.get(id) : null;
+          const selected = typeof saved.selected === "string"
+            && (!item || item.question.choices?.[saved.selected] != null)
+            ? saved.selected : null;
+          answers[id] = { correct: selected && item
+              ? selected === item.question.correct_choice : saved.correct === true,
+            delta: clamp(Math.round(Number.isFinite(Number(saved.delta))
+              ? Number(saved.delta) : 0), -10, 10),
+            ...(selected ? { selected } : {}),
+            ...(saved.skipCeiling != null && Number.isFinite(Number(saved.skipCeiling))
+              ? { skipCeiling: clamp(Math.round(Number(saved.skipCeiling)), 0, 100) } : {}) };
+        }
+      });
+    }
+    store.answers = answers;
+    store.recent = (Array.isArray(store.recent) ? store.recent : [])
+      .filter((value) => value === 0 || value === 1).slice(-6);
+    store.sinceRise = Math.min(nonNegInt(store.sinceRise), 999);
+    store.skipStreak = Math.min(nonNegInt(store.skipStreak), 99);
+    const seenCorrect = {};
+    if (store.seenCorrect && typeof store.seenCorrect === "object" && !Array.isArray(store.seenCorrect)) {
+      Object.entries(store.seenCorrect).forEach(([id, at]) => {
+        const when = Number.isFinite(Number(at)) ? Math.max(0, Math.floor(Number(at))) : 0;
+        // Only the 12-answer repeat window is live (see core); older
+        // entries are dead weight in localStorage (pass 6). Ids
+        // outside the loaded pool are dead weight too — a corrupt
+        // map of ghost ids all stamped "now" persisted unbounded
+        // through dashboard visits (pass 8).
+        if (id && when >= store.answered - 11
+          && (!poolLoaded || descriptor.byId.has(id))) seenCorrect[id] = when;
+      });
+    }
+    store.seenCorrect = seenCorrect;
+    const exposureById = new Map(); // distinct questions, latest state wins
+    (Array.isArray(store.exposure) ? store.exposure : [])
+      .filter((entry) => entry && typeof entry === "object"
+        && typeof entry.id === "string" && entry.id
+        && (entry.v === -1 || entry.v === 0 || entry.v === 1)
+        // Retired/ghost ids must not count as skipped exposures:
+        // 40 ghost skips held the breadth ceiling at 47% and blocked
+        // challenge rises for questions that no longer exist (pass 8).
+        && (!poolLoaded || descriptor.byId.has(entry.id)))
+      .forEach((entry) => {
+        exposureById.delete(entry.id);
+        exposureById.set(entry.id, { id: entry.id, v: entry.v });
+      });
+    store.exposure = [...exposureById.values()].slice(-40);
+    const skipCounted = {};
+    if (store.skipCounted && typeof store.skipCounted === "object" && !Array.isArray(store.skipCounted)) {
+      // Keep counted skips for pool questions even when history no
+      // longer holds them: a premium question skipped, pruned from
+      // history on lapse, then re-served on re-unlock used to lose
+      // its counted mark, so skipping it again re-counted the
+      // exposure and could charge a second -1 (pass 8). The pool
+      // bound keeps the map finite; a fresh cycle clears it in the
+      // core, so cycle re-skips still count again by design. With
+      // no pool loaded, fall back to the history bound.
+      const keep = poolLoaded ? descriptor.byId : new Set(store.history);
+      Object.keys(store.skipCounted).forEach((id) => {
+        if (id && keep.has(id)) skipCounted[id] = 1;
+      });
+    }
+    store.skipCounted = skipCounted;
+    // Only the structured penalty notice the core itself sets survives;
+    // stored text is never rendered (wording is generated at render).
+    store.skipNotice = store.skipNotice && typeof store.skipNotice === "object"
+      && store.skipNotice.kind === "penalty"
+      ? { kind: "penalty", amount: 1 } : null;
+    // Similar-next is same/easier than the missed question, whose
+    // difficulty is diff + 1 by construction; a stored maxDiff beyond
+    // that (corrupt/legacy) must not serve a harder similar question.
+    // A focus no pool question carries (renamed tag / corrupt store)
+    // can never be served, yet it capped the next 6 picks at the
+    // missed difficulty while feedback honestly said no similar was
+    // coming — clear the impossible promise (pass 8). A focus that
+    // exists only above the current cap is kept for re-unlock.
+    const pendingDiff = clamp(Math.round(finiteNumber(store.pendingSimilar?.diff, 1)) || 1, 1, 10);
+    const pendingFocus = store.pendingSimilar && typeof store.pendingSimilar === "object"
+      && typeof store.pendingSimilar.focus === "string"
+      ? masteryNormalizeFocus(store.pendingSimilar.focus) : "";
+    store.pendingSimilar = pendingFocus
+      && (!poolLoaded || descriptor.pool.some((item) => item.focus === pendingFocus))
+      ? { focus: pendingFocus,
+          age: Math.min(nonNegInt(store.pendingSimilar.age), 99),
+          diff: pendingDiff,
+          maxDiff: clamp(Math.round(finiteNumber(store.pendingSimilar.maxDiff, pendingDiff + 1))
+            || pendingDiff + 1, 1, Math.min(10, pendingDiff + 1)) }
+      : null;
+    return store;
+  }
+  function saveMastery() { writeJson(masteryKey, masteryProgress); }
+  function ensureMasteryCurrent(descriptor) {
+    const store = masteryStoreFor(descriptor, true);
+    const cap = masteryCap(descriptor);
+    let dirty = false;
+    // Prune only what cannot be served now: unknown ids (data updated) and
+    // above-cap items (entitlement lapsed — premium questions must not be
+    // served on the free path). Score, answers and earned challenge stay.
+    const kept = [];
+    let keptCursor = -1;
+    store.history.forEach((id, index) => {
+      const item = descriptor.byId.get(id);
+      if (!item || item.difficulty > cap.capDiff) return;
+      // Pass 6: land on the same question the student was on, not on
+      // whatever slides into the old cursor index after pruning (a
+      // premium item before the cursor used to shift the landing one
+      // question forward). If the current question itself was pruned,
+      // land on the nearest kept question at or before it.
+      if (index <= store.cursor) keptCursor = kept.length;
+      kept.push(id);
+    });
+    if (kept.length !== store.history.length) {
+      store.history = kept;
+      store.cursor = keptCursor;
+      dirty = true;
+    }
+    if (!masteryCurrentId(store)) {
+      // Dirty only when a question was actually served: on an
+      // unservable pool (empty / all premium) advance returns null
+      // and every render used to rewrite localStorage for nothing.
+      if (masteryAdvance(store, descriptor.pool, cap.capDiff, null, cap.capScore)) dirty = true;
+    }
+    if (dirty) saveMastery(); // renders alone must not rewrite storage
+    return store;
+  }
+  function currentMasteryItem(descriptor, store) {
+    const id = masteryCurrentId(store);
+    return (id && descriptor?.byId.get(id)) || null;
+  }
+  function masterySimilarAvailable(descriptor, store, item, cap) {
+    // The promise is bounded by the pending similar's own cap, not by
+    // the question whose feedback is on screen: replaying an older,
+    // harder wrong answer used to promise a similar next when the
+    // only same-focus questions left were harder than the pending
+    // cap, so Next served a different question (pass 9).
+    const pendingCap = store.pendingSimilar?.focus === item.focus
+      && Number.isFinite(Number(store.pendingSimilar.maxDiff))
+      ? Number(store.pendingSimilar.maxDiff) : item.difficulty;
+    const limit = Math.min(cap.capDiff, pendingCap);
+    const seen = new Set(store.history || []);
+    if (descriptor.pool.some((entry) => !seen.has(entry.id)
+      && !store.answers[entry.id] // answered ghost cannot serve as similar (pass 7)
+      && entry.focus === item.focus && entry.difficulty <= limit)) return true;
+    // A skipped earlier question can also serve as the similar next.
+    return store.history.some((id, index) => {
+      const entry = descriptor.byId.get(id);
+      return index !== store.cursor && entry && !store.answers[id]
+        && entry.focus === item.focus && entry.difficulty <= limit;
+    });
+  }
+  function masteryGradeStats() {
+    const descriptors = masteryDescriptorsForGrade();
+    let answered = 0, total = 0, scoreSum = 0, mastered = 0;
+    descriptors.forEach((descriptor) => {
+      const store = masteryStoreFor(descriptor);
+      answered += store.answered || 0;
+      total += descriptor.pool.length;
+      scoreSum += store.score || 0;
+      if (store.score >= 100) mastered += 1;
+    });
+    return { skillCount: descriptors.length, answered, total, mastered,
+      averageMastery: descriptors.length ? Math.round(scoreSum / descriptors.length) : 0 };
+  }
+  function masteryDotsHtml(store, cap) {
+    const effective = Math.min(store.diff, cap.capDiff);
+    const dots = Array.from({ length: 10 }, (_, i) => {
+      const n = i + 1;
+      const cls = n <= effective ? "on" : n > cap.capDiff ? "locked" : "";
+      return `<span class="mastery-dot ${cls}"></span>`;
+    }).join("");
+    return `<span class="mastery-dots" role="img" aria-label="Challenge ${effective} of 10${cap.unlocked ? "" : `, ${cap.capDiff > MASTERY_FREE_CAP_DIFF ? "your plan" : "free path"} up to ${cap.capDiff}`}">${dots}</span>`;
+  }
+  function masteryCapNoteHtml(cap, store) {
+    if (cap.unlocked) return "";
+    const preserved = store && store.score > cap.capScore
+      ? ` Your earned ${store.score}% is kept safe and will keep rising with premium.` : "";
+    return `<p class="mastery-cap-note">${cap.capDiff > MASTERY_FREE_CAP_DIFF ? "Your plan" : "Free path"}: challenge up to ${cap.capDiff} dots and mastery up to ${cap.capScore}%. Premium unlocks the harder challenge needed to reach Mastered (100%).${preserved}</p>`;
+  }
+  function masterySkipNoteHtml(store, cap, saved) {
+    // Visible skip cost (pass 5): shown in the player status whenever
+    // the -1 penalty was just applied and/or the breadth ceiling is the
+    // binding limiter. It is a note, never a gate: Previous/Next stay
+    // free, and the wording says so. The breadth line is suppressed
+    // when this question's feedback already explains the same pause.
+    const lines = [];
+    if (store.skipNotice?.kind === "penalty") {
+      lines.push(`<strong>Skip note:</strong> You can always skip and come back — Previous and Next stay free. Several recent questions were skipped, so mastery went down by 1 point this time. Trying some skipped questions helps it rise again.`);
+    }
+    const breadth = masterySkipStatus(store, cap.capDiff, cap.capScore);
+    // Standing note only when the pause is at hand (pass 6 `near`);
+    // far below the ceiling it nagged on every surface. Gain-cut
+    // feedback attribution still uses full `binding` in the core.
+    if (breadth.near && saved?.skipCeiling == null) {
+      lines.push(store.score >= breadth.ceiling
+        ? `<strong>Skip pause:</strong> Many recent questions were skipped, so mastery will not rise further for now, even on correct answers. You can keep skipping — Previous and Next stay free — but trying some skipped questions (Previous helps you find them) and answering most new questions will lift this pause.`
+        : `<strong>Skip pause ahead:</strong> Many recent questions were skipped, so mastery can rise to ${breadth.ceiling}% and then pauses until more of the questions you meet are tried. You can keep skipping — Previous and Next stay free — and trying skipped questions lifts the pause sooner.`);
+    }
+    if (!lines.length) return "";
+    return `<div class="mastery-skip-note" role="status" aria-live="polite">${lines.map((line) => `<p>${line}</p>`).join("")}</div>`;
+  }
+  function masteryCardHtml(descriptor) {
+    const store = masteryStoreFor(descriptor);
+    const cap = masteryCap(descriptor);
+    const mastered = store.score >= 100;
+    return `
+      <p class="access-line">${mastered ? "🏆 Mastered" : `Mastery ${store.score}%`}${cap.unlocked ? "" : ` · ${cap.capDiff > MASTERY_FREE_CAP_DIFF ? "up to" : "free up to"} ${cap.capScore}%`}</p>
+      <div class="selection-progress-row">
+        <div class="card-progress mastery-progress" aria-label="Mastery ${store.score}%"><span style="width: ${store.score}%"></span></div>
+        <span>${store.answered || 0} answered</span>
+      </div>`;
+  }
+  function renderMasteryChoices(item, saved) {
+    return Object.entries(item.question.choices || {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([letter, text]) => {
+        const selected = saved?.selected === letter;
+        const correct = item.question.correct_choice === letter;
+        let className = "choice-button";
+        if (saved && selected && correct) className += " correct";
+        else if (saved && selected && !correct) className += " incorrect";
+        else if (saved && correct) className += " correct";
+        return `
+          <button class="${className}" type="button" data-action="mastery-answer" data-item="${escapeHtml(item.id)}" data-choice="${letter}" aria-pressed="${selected ? "true" : "false"}" ${saved ? "disabled" : ""}>
+            <span class="choice-letter">${letter}</span>
+            <span>${richText(text)}</span>
+          </button>`;
+      }).join("");
+  }
+  function renderMasteryFeedback(item, saved, cap, descriptor, store) {
+    if (!saved) return "";
+    const question = item.question;
+    const correctText = question.choices?.[question.correct_choice] || "";
+    const delta = Number(saved.delta) || 0;
+    const deltaText = delta > 0 ? `+${delta} mastery` : delta < 0 ? `${delta} mastery` : "mastery unchanged";
+    return `
+      <div class="feedback ${saved.correct ? "correct" : "incorrect"} mastery-feedback">
+        <strong>${saved.correct ? "✅ Correct!" : "💪 Not yet."}</strong> ${deltaText}.
+        ${saved.correct ? "" : `Correct answer: <b>${escapeHtml(question.correct_choice)}. ${escapeHtml(correctText)}</b>`}
+        ${question.rationale ? `<p>${escapeHtml(question.rationale)}</p>` : ""}
+        ${question.text_evidence ? `<p><strong>Evidence:</strong> ${escapeHtml(question.text_evidence)}</p>` : ""}
+        ${saved.correct ? "" : store?.pendingSimilar?.focus === item.focus
+            && store.cursor < store.history.length - 1 && descriptor
+            && masterySimilarAvailable(descriptor, store, item, cap)
+          ? `<p><b>A similar question is coming</b> — after the questions you have already seen, same part of the skill, so you can master it.</p>`
+          : store?.pendingSimilar?.focus === item.focus && descriptor
+              && masterySimilarAvailable(descriptor, store, item, cap)
+            ? `<p><b>Next question will be a similar one</b> — same part of the skill, so you can master it.</p>`
+            : `<p><b>Keep practising this part of the skill</b> — use the evidence above on the next question.</p>`}
+        ${saved.correct && saved.skipCeiling != null
+          ? delta === 0
+            ? `<p><b>Skip pause:</b> that answer was correct, but mastery did not rise because many recent questions were skipped. Trying some skipped questions (Previous helps you find them) and answering most new questions will lift the pause. Previous and Next stay free.</p>`
+            : `<p><b>Skip pause:</b> mastery rose by less than usual because many recent questions were skipped, so it pauses at ${saved.skipCeiling}% until more of the questions you meet are tried. Trying skipped questions lifts the pause sooner. Previous and Next stay free.</p>`
+          : saved.correct && delta === 0 && !cap.unlocked && store && store.score > cap.capScore
+          ? `<p>Your earned ${store.score}% is kept safe. Premium unlocks the harder challenge so it can keep rising to 100%.</p>`
+          : saved.correct && delta === 0 && !cap.unlocked && store && store.score >= cap.capScore
+            ? `<p>You are at the ${cap.capDiff > MASTERY_FREE_CAP_DIFF ? "mastery cap for your plan" : "free mastery cap"} (${cap.capScore}%). Premium unlocks harder challenge to keep rising to 100%.</p>`
+            : saved.correct && delta === 0
+              ? `<p>You are at the top of this challenge level. Keep getting most questions right to raise the challenge and unlock more mastery.</p>` : ""}
+      </div>`;
+  }
+  function renderMasteryPlayer() {
+    if (state.track !== "skills") return renderDashboard();
+    const descriptor = currentMasteryDescriptor();
+    const emptyMastery = `<div class="empty-state"><p>No questions are available for this skill yet.</p>
+      <button class="nav-button primary" type="button" data-action="dashboard">Back to Skills</button></div>`;
+    if (!descriptor || !descriptor.pool.length) return emptyMastery;
+    const store = ensureMasteryCurrent(descriptor);
+    const cap = masteryCap(descriptor);
+    const item = currentMasteryItem(descriptor, store);
+    if (!item) return emptyMastery;
+    const question = item.question;
+    const saved = store.answers[item.id] || null;
+    const mastered = store.score >= 100;
+    return `
+      <div class="assessment-player mastery-player" data-player="mastery">
+        <section class="assessment-header">
+          <button class="back-button" type="button" data-action="mastery-back">Back</button>
+          <div>
+            <p class="practice-kicker">${escapeHtml(syllabusLabel())} · Grade ${descriptor.grade} Reading Skills</p>
+            <h2>${escapeHtml(descriptor.title)}</h2>
+            <div class="practice-meta">Mastery path — correct answers raise mastery; getting most questions right raises the challenge. No fixed levels.</div>
+          </div>
+          <div class="mastery-score-box">
+            <strong>${store.score}%</strong>
+            <span>${mastered ? "🏆 Mastered" : "Mastery"}</span>
+          </div>
+        </section>
+        <div class="mastery-status">
+          <div class="progress-track mastery-progress" aria-label="Mastery ${store.score}%"><span style="width: ${store.score}%"></span></div>
+          <div class="mastery-status-row">
+            <span>Challenge ${masteryDotsHtml(store, cap)}</span>
+            ${store.streak > 1 ? `<span>🔥 ${store.streak} in a row</span>` : ""}
+            <span>${store.correct || 0}/${store.answered || 0} correct</span>
+            ${descriptor.standardizedCount ? `<button class="listen-button" type="button" data-action="mastery-standardized">Standardized Test (${descriptor.standardizedCount})</button>` : ""}
+            <button class="listen-button" type="button" data-action="mastery-reset">Reset skill</button>
+          </div>
+          ${masteryCapNoteHtml(cap, store)}
+          ${masterySkipNoteHtml(store, cap, saved)}
+        </div>
+        <section class="assessment-grid">
+          <article class="reader-panel">
+            <div class="block-head">
+              <h3>${escapeHtml(item.passageTitle)}</h3>
+              <button class="listen-button" type="button" data-speak="${escapeHtml(item.passageReadAloud)}">Listen</button>
+            </div>
+            <div class="passage-text">${escapeHtml(item.passageText)}</div>
+          </article>
+          <div class="question-panel">
+            <section class="question-block assessment-question-card" data-question-id="${escapeHtml(item.id)}">
+              <div class="question-title">
+                <div class="listen-row"><button class="listen-button" type="button" data-speak-question="${escapeHtml(item.id)}">Listen</button>${voicePickerHtml()}</div>
+                <div>
+                  <span class="question-count">Question ${store.cursor + 1} · ${store.answered || 0} answered</span>
+                  ${question.illustration_src && (window.GS_ILLUSTRATIONS || window.G1_GS_ILLUSTRATIONS)?.[question.illustration_src] ? `<figure class="question-figure"><img class="question-illustration" src="${(window.GS_ILLUSTRATIONS || window.G1_GS_ILLUSTRATIONS)[question.illustration_src]}" alt="${escapeHtml(question.visual_alt || "")}" loading="lazy">${question.visual_caption ? `<figcaption>${escapeHtml(question.visual_caption)}</figcaption>` : ""}</figure>` : ""}
+                  ${item.excerptInQuestion && question.excerpt ? `<p class="question-excerpt">${richText(question.excerpt)}</p>` : ""}
+                  <p>${richText(question.stem)}</p>
+                </div>
+              </div>
+              <div class="choice-list">${renderMasteryChoices(item, saved)}</div>
+              <div class="question-action-bar">
+                <button class="nav-button" type="button" data-action="mastery-prev" ${store.cursor === 0 ? "disabled" : ""}>Previous</button>
+                <span>${store.answered || 0} answered</span>
+                <button class="nav-button primary" type="button" data-action="mastery-next">${saved ? "Next Question" : "Skip / Next"}</button>
+              </div>
+              ${renderMasteryFeedback(item, saved, cap, descriptor, store)}
+            </section>
+          </div>
+        </section>
+      </div>`;
+  }
+  function renderMasteryDetail(selection) {
+    const descriptor = masteryDescriptorSelection(selection);
+    const store = masteryStoreFor(descriptor);
+    const cap = masteryCap(descriptor);
+    const standardized = selection.standardized_test?.questions || [];
+    return `
+      <div class="selection-shell app-detail-screen">
+        <section class="selection-header detail-header">
+          <button class="back-button" type="button" data-action="dashboard">Back</button>
+          <div>
+            <p class="practice-kicker">${escapeHtml(selection.curriculum)} - Grade ${selection.grade} Reading Skills</p>
+            <h2>${escapeHtml(selection.title)}</h2>
+            <div class="practice-meta">Mastery path — no fixed levels. Correct answers raise the challenge; a mistake brings a similar question.</div>
+          </div>
+          <div class="mastery-score-box">
+            <strong>${store.score}%</strong>
+            <span>${store.score >= 100 ? "🏆 Mastered" : "Mastery"}</span>
+          </div>
+        </section>
+        <section class="detail-progress-panel">
+          <div>
+            <span class="section-label">Skill Mastery</span>
+            <strong>${store.score}% · Challenge ${masteryDotsHtml(store, cap)}</strong>
+          </div>
+          <div class="progress-track mastery-progress" aria-label="Mastery ${store.score}%"><span style="width: ${store.score}%"></span></div>
+          ${masteryCapNoteHtml(cap, store)}
+          ${masterySkipNoteHtml(store, cap, null)}
+        </section>
+        <section class="selection-overview native-detail-grid">
+          <article class="selection-text-card app-reader-card">
+            <div class="block-head">
+              <h3>How it works</h3>
+              <button class="listen-button" type="button" data-speak="${escapeHtml(selection.read_aloud)}">Listen</button>
+            </div>
+            <p>Answer questions one at a time. Correct answers raise your mastery, and getting most of your recent questions right raises the challenge. A mistake shows the correct answer with evidence, then a similar question on the same part of the skill. Previous and Next are always free — you may skip and come back; skipped questions return after a few skips. Skipping does not lower the challenge, but skipped questions count as not yet answered: the challenge rises only when most questions you meet are answered correctly, and The first few skips are free; skipping many recent questions can lower mastery by 1 point at a time or pause it — a note in the player tells you whenever that happens. Trying a skipped question later always helps.</p>
+            <div class="module-metrics">
+              <span>${formatNumber(descriptor.pool.length)} questions in the pool</span>
+              <span>${store.answered || 0} answered</span>
+              <span>${store.correct || 0} correct</span>
+            </div>
+          </article>
+          <div class="selection-question-list app-detail-actions">
+            <button class="module-action primary" type="button" data-action="start-mastery">${store.answered ? "Continue Mastery" : "Start Mastery"}</button>
+            ${standardized.length ? renderStandardizedStartCard(selection, standardized) : ""}
+            <button class="nav-button" type="button" data-action="mastery-reset">Reset this skill's mastery</button>
+          </div>
+        </section>
+      </div>`;
+  }
+  function masteryPlayerOpen() {
+    // The mastery player renders in three shells: its own view, the
+    // Into/Obelas skills assessment shell, and the Savvas practice
+    // shell when not in the standardized check. Answer/navigation
+    // handlers must only act while one of those is on screen: a stale
+    // button on the dashboard/detail used to answer a question never
+    // shown and to skip (with exposure/penalty) off-screen (pass 9).
+    // Previous/Next inside the player are untouched and never gated.
+    if (state.track !== "skills") return false;
+    if (state.view === "mastery") return true;
+    if (state.view === "selection") {
+      return state.selectionStage === "assessment"
+        && state.selectionMode !== "standardized"
+        && currentSelection()?.track === "skills";
+    }
+    return state.view === "practice"
+      && !(state.skillMode === "standardized" && state.level === 11);
+  }
+  function chooseMasteryAnswer(itemId, choice) {
+    if (!masteryPlayerOpen()) return;
+    const descriptor = currentMasteryDescriptor();
+    if (!descriptor) return;
+    const store = ensureMasteryCurrent(descriptor);
+    const item = descriptor.byId.get(itemId);
+    const cap = masteryCap(descriptor);
+    // Only the question on screen can be answered, with one of its
+    // real choices: a stale/tampered button for another pool item
+    // used to count mastery for a question never shown (creating an
+    // answered ghost), and an invalid choice letter counted as a
+    // wrong answer (pass 8).
+    if (!item || itemId !== masteryCurrentId(store)
+      || item.question.choices?.[choice] == null
+      || item.difficulty > cap.capDiff || store.answers[itemId]) return; // answered once: mastery counts once
+    const correct = choice === item.question.correct_choice;
+    const result = masteryApplyAnswer(store, item, correct, cap.capDiff, cap.capScore);
+    if (result.counted && store.answers[itemId]) store.answers[itemId].selected = choice;
+    const record = { selected: choice, correct, answered_at: new Date().toISOString() };
+    if (!descriptorStandardizedIds(descriptor).has(itemId)) {
+      if (descriptor.kind === "savvas") progress[itemId] = record; else selectionProgress[itemId] = record;
+    }
+    saveMastery();
+    saveState();
+    speakFeedback(correct);
+    render({ direction: "fade" });
+  }
+  function moveMastery(delta) {
+    if (!masteryPlayerOpen()) return;
+    const descriptor = currentMasteryDescriptor();
+    if (!descriptor) return;
+    const store = ensureMasteryCurrent(descriptor);
+    const cap = masteryCap(descriptor);
+    if (delta < 0) masteryBack(store); else masteryAdvance(store, descriptor.pool, cap.capDiff, null, cap.capScore);
+    saveMastery();
+    stopSpeech(false);
+    render({ direction: delta < 0 ? "pop" : "push" });
+  }
+  function descriptorStandardizedIds(descriptor) {
+    // Ids owned by the separate standardized check. A pool question
+    // sharing one of these ids must never overwrite/delete the
+    // standardized record through the mastery mirror (pass 10).
+    const ids = new Set();
+    (descriptor?.selection?.standardized_test?.questions || [])
+      .forEach((question) => { if (question.item_id) ids.add(question.item_id); });
+    const skill = descriptor?.skill;
+    if (skill) {
+      const stdUnit = (skill.units || []).find((unit) => Number(unit.level) === 11);
+      flatSkillItems(stdUnit).forEach((entry) => {
+        if (entry.question.item_id) ids.add(entry.question.item_id);
+      });
+      (skill.standardized_test?.passages || []).forEach((passage) =>
+        (passage.questions || []).forEach((question) => {
+          if (question.item_id) ids.add(question.item_id);
+        }));
+      (skill.standardized_test?.questions || []).forEach((question) => {
+        if (question.item_id) ids.add(question.item_id);
+      });
+    }
+    return ids;
+  }
+  function clearMasteryItemRecords(descriptor) {
+    const standardizedIds = descriptorStandardizedIds(descriptor);
+    descriptor.pool.forEach((item) => {
+      if (standardizedIds.has(item.id)) return;
+      delete progress[item.id];
+      delete selectionProgress[item.id];
+    });
+  }
+  function resetMasterySkill() {
+    const descriptor = currentMasteryDescriptor();
+    if (!descriptor) return;
+    delete masteryProgress[descriptor.key];
+    clearMasteryItemRecords(descriptor);
+    saveMastery();
+    saveState();
+    closeModal();
+    showToast("Skill mastery reset");
+    render({ direction: "fade" });
+  }
+  function resetMasteryGrade() {
+    masteryDescriptorsForGrade().forEach((descriptor) => {
+      delete masteryProgress[descriptor.key];
+      clearMasteryItemRecords(descriptor);
+    });
+    saveMastery();
+    saveState();
+    closeModal();
+    showToast("Reading Skills mastery reset for this grade");
+    render({ direction: "fade" });
+  }
+  function showMasteryResetModal(scope) {
+    showModal({
+      title: scope === "grade" ? "Reset Reading Skills mastery?" : "Reset this skill's mastery?",
+      body: scope === "grade"
+        ? "This clears mastery scores for every Reading Skill in this syllabus and grade on this device."
+        : "This clears this skill's mastery score and answered questions on this device.",
+      actions: `
+        <button class="nav-button" type="button" data-layer-close="modal">Cancel</button>
+        <button class="nav-button destructive" type="button" data-action="${scope === "grade" ? "mastery-reset-grade-now" : "mastery-reset-now"}">Reset Mastery</button>`,
+    });
   }
 
   function selectionStats(selection) {
@@ -638,12 +1844,18 @@
     return effectiveEntitlements().some((entitlement) => entitlementMatchesSelection(entitlement, selection, level));
   }
 
-  function canAccessSkillLevel(level) {
+  function canAccessSkillLevel(level, skillPackage, grade) {
     if (isFreeLevel(level)) return true;
-    const skill = currentSkillPackage();
+    const skill = skillPackage || currentSkillPackage();
     return effectiveEntitlements().some((entitlement) => {
+      // Respect the entitlement's level range, as the selection path
+      // already does; a levels 4-6 plan must not unlock 7-10.
+      const levelFrom = Number(entitlement.level_from || premiumLevelStart);
+      const levelTo = Number(entitlement.level_to || 10);
+      if (Number(level) < levelFrom || Number(level) > levelTo) return false;
       if (entitlement.entitlement_type === "all_access") return true;
-      if (entitlement.entitlement_type === "grade" && Number(entitlement.grade) === Number(state.grade)) return true;
+      if (entitlement.entitlement_type === "grade"
+        && Number(entitlement.grade) === Number(grade ?? state.grade)) return true;
       if (entitlement.entitlement_type === "skill" && [skill?.skill_id, skill?.skill, skill?.topic].includes(entitlement.skill)) return true;
       return false;
     });
@@ -685,6 +1897,7 @@
     writeJson(submittedSelectionTestKey, submittedSelectionTests);
     writeJson(accountStateKey, accountState);
     writeJson(pendingPurchaseKey, pendingPurchase);
+    writeJson(masteryKey, masteryProgress);
   }
 
   function completionPercent() {
@@ -762,7 +1975,7 @@
   function selectedVoice() {
     const voices = availableVoices();
     if (!voices.length) return null;
-    const saved = localStorage.getItem(voiceKey);
+    const saved = storageGet(voiceKey);
     return voices.find((v) => v.name === saved) || voices[0];
   }
 
@@ -774,7 +1987,7 @@
       const short = v.name.replace(/^Microsoft\s+/i, "").replace(/\s*-\s*English.*$/i, "").trim();
       return `<option value="${escapeHtml(v.name)}" ${current && v.name === current.name ? "selected" : ""}>${escapeHtml(short)}</option>`;
     }).join("");
-    const speed = localStorage.getItem("passagePathSpeed") || "slow";
+    const speed = storageGet("passagePathSpeed") || "slow";
     return `<label class="voice-picker"><span>Reader</span><select data-voice-picker aria-label="Choose your reader voice">${options}</select></label><label class="voice-picker"><span>Speed</span><select data-speed-picker aria-label="Choose reading speed"><option value="slow" ${speed === "slow" ? "selected" : ""}>Slow</option><option value="normal" ${speed === "normal" ? "selected" : ""}>Normal</option></select></label>`;
   }
 
@@ -802,7 +2015,7 @@
   const GRADE_RATES = { 1: 0.72, 2: 0.78, 3: 0.84, 4: 0.88, 5: 0.92 };
   function speechRate(extra = 0) {
     const base = GRADE_RATES[state.grade] || 0.88;
-    const normal = localStorage.getItem("passagePathSpeed") === "normal";
+    const normal = storageGet("passagePathSpeed") === "normal";
     return Math.min(1, Math.max(0.6, base + (normal ? 0.15 : 0) + extra));
   }
   let speechQueueToken = 0;
@@ -818,9 +2031,12 @@
         const cleaned = cleanSpeechText(part);
         // Split long passages into sentences: some browsers cut off a
         // single very long utterance part-way through.
-        return cleaned.length > 180
-          ? (cleaned.match(/[^.!?]+[.!?]+/g) || [cleaned]).map((part) => part.trim()).filter(Boolean)
-          : [cleaned];
+        if (cleaned.length <= 180) return [cleaned];
+        const sentences = cleaned.match(/[^.!?]+[.!?]+/g) || [];
+        // Keep a final fragment with no end punctuation: the sentence
+        // split used to drop the tail of long Listen text (pass 10).
+        const tail = cleaned.slice(sentences.join("").length).trim();
+        return [...sentences.map((part) => part.trim()), tail].filter(Boolean);
       })
       .filter(Boolean);
     if (!segments.length) return;
@@ -945,7 +2161,8 @@
     const parts = [];
     if (question.excerpt) parts.push(question.excerpt);
     parts.push(question.stem);
-    if (question.choices_not_read_aloud || question.listen_safe === false) {
+    if (question.choices_not_read_aloud || question.do_not_read_choices
+      || question.listen_flag === "do_not_read_choices" || question.listen_safe === false) {
       parts.push("Look at the choices. Tap the best answer.");
       return parts;
     }
@@ -980,7 +2197,7 @@
   }
 
   function render(options = {}) {
-    const screenName = state.view === "practice" ? "practice" : state.view === "selection" ? "selection" : state.view === "info" ? "info" : state.view === "intro" ? "intro" : "home";
+    const screenName = state.view === "practice" ? "practice" : state.view === "selection" ? "selection" : state.view === "info" ? "info" : state.view === "intro" ? "intro" : state.view === "mastery" ? "mastery" : "home";
     const direction = options.direction || (lastScreenName && lastScreenName !== screenName ? "push" : "fade");
     const screenHtml = screenName === "practice"
       ? renderPracticeShell()
@@ -990,7 +2207,9 @@
           ? renderInfoScreen()
           : screenName === "intro"
             ? renderIntro()
-            : renderDashboard();
+            : screenName === "mastery"
+              ? renderMasteryPlayer()
+              : renderDashboard();
 
     appRoot.innerHTML = `
       <div class="screen-container" data-screen-container>
@@ -1088,7 +2307,7 @@
     const tracks = [
       { id: "selections", cls: "reading", icon: "📖", title: "Reading Passages", meta: "Weekly selections · Vocabulary → First Read → Close Read",
         sample: "Mina found a small key under the mat. She smiled and ran to the door.", q: "Where did Mina find the key?", choices: ["Under the mat", "In a tree", "On a boat"], answer: 0 },
-      { id: "skills", cls: "skills", icon: "🧭", title: "Reading Skills", meta: "Main idea, inference, evidence & more — level by level",
+      { id: "skills", cls: "skills", icon: "🧭", title: "Reading Skills", meta: "Main idea, inference, evidence & more — mastery path, challenge rises as you succeed",
         sample: "Bees visit flowers. They carry pollen from flower to flower, helping new plants grow.", q: "What is the main idea?", choices: ["Bees help plants grow", "Bees sleep all day", "Flowers are boats"], answer: 0 },
       { id: "grammar", cls: "grammar", icon: "🧩", title: "Grammar", meta: "Apply the week's lesson in new sentences",
         sample: "The happy dog runs in the park.", q: "Which word names an animal?", choices: ["happy", "dog", "runs"], answer: 1 },
@@ -1097,7 +2316,7 @@
     ];
     if (isLessonSyllabus()) {
       tracks[0].meta = "Lessons · Vocabulary → First Read → Close Read";
-      tracks[1].meta = "One skill at a time — level by level";
+      tracks[1].meta = "One skill at a time — mastery path, no fixed levels";
       tracks[2].meta = isObelas() ? "Lesson grammar topics, applied in new sentences" : "Grammar by topic, applied in new sentences";
       tracks[3].meta = isObelas() ? "Lesson spelling patterns · listen, choose, master" : "Exact weekly word lists · listen, choose, master";
     }
@@ -1172,9 +2391,10 @@
   function renderDashboard() {
     const skillStats = gradeSkillStats(state.grade);
     const selectionGradeStatsValue = gradeSelectionStats(state.grade);
-    const usingSkills = state.track === "skills" && !isLessonSyllabus();
-    const stats = usingSkills ? skillStats : selectionGradeStatsValue;
-    const currentPercent = usingSkills ? percent(skillStats.answered, skillStats.total) : selectionCompletionPercent(state.grade);
+    const usingSkills = state.track === "skills";
+    const masteryStats = usingSkills ? masteryGradeStats() : null;
+    const stats = usingSkills ? masteryStats : selectionGradeStatsValue;
+    const currentPercent = usingSkills ? masteryStats.averageMastery : selectionCompletionPercent(state.grade);
     const unitLabel = usingSkills || state.track === "skills" ? "skills" : isLessonSyllabus() ? "lessons" : state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections";
     return `
       <section class="dashboard-shell app-home grade-${state.grade}">
@@ -1184,13 +2404,13 @@
             <h2>PassagePath</h2>
             <p>Reading, Grammar and Spelling Assessments</p>
           </div>
-          <div class="hero-meter" aria-label="${currentPercent}% complete">
+          <div class="hero-meter" aria-label="${currentPercent}% ${usingSkills ? "average mastery" : "complete"}">
             <div class="meter-ring" style="--value: ${currentPercent}">
               <strong>${currentPercent}%</strong>
-              <span>Complete</span>
+              <span>${usingSkills ? "Avg mastery" : "Complete"}</span>
             </div>
             <div class="hero-stats">
-              <span><strong>${usingSkills ? skillStats.skillCount : selectionGradeStatsValue.selectionCount}</strong> ${unitLabel}</span>
+              <span><strong>${usingSkills ? masteryStats.skillCount : selectionGradeStatsValue.selectionCount}</strong> ${unitLabel}</span>${usingSkills ? `<span><strong>${masteryStats.mastered}</strong> mastered</span>` : ""}
               <span><strong>${stats.answered}</strong> answered</span>
               <span><strong>${formatNumber(stats.total)}</strong> questions</span>
             </div>
@@ -1229,7 +2449,7 @@
         </nav>
 
         <section class="dashboard-grid app-tab-panel">
-          ${state.track === "skills" && !isLessonSyllabus() ? renderSkillsDashboard(skillStats, currentPercent) : renderSelectionsDashboard()}
+          ${state.track === "skills" && !isLessonSyllabus() ? renderSkillsDashboard(masteryStats, currentPercent) : renderSelectionsDashboard()}
         </section>
 
         ${renderSecondaryFooter()}
@@ -1282,86 +2502,65 @@
   function renderSkillsDashboard(stats, currentPercent) {
     const gradeSkills = skillsForGrade(state.grade);
     const currentSkill = currentSkillPackage();
-    const currentStats = skillStats(currentSkill);
-    const currentSkillPercent = percent(currentStats.answered, currentStats.total);
-
+    const descriptor = masteryDescriptorSavvas(currentSkill);
+    const store = masteryStoreFor(descriptor);
+    const cap = masteryCap(descriptor);
     if (!gradeSkills.length) {
       return `
         <article class="selection-hero app-feature-card">
-          <div class="module-topline">
-            <span class="module-code blue">RS</span>
-            <span class="status-pill soft">Planned</span>
-          </div>
+          <div class="module-topline"><span class="module-code blue">RS</span><span class="status-pill soft">Planned</span></div>
           <h3>Grade ${state.grade} Reading Skills</h3>
           <p>Skill-by-skill practice for this grade will be added soon.</p>
           <button class="module-action primary" type="button" data-action="track" data-track="selections">Open Reading Selections</button>
         </article>
-        <div class="selection-grid">
-          ${skillCards.map((card) => renderComingCard({ ...card, status: "Planned" })).join("")}
-        </div>
-      `;
+        <div class="selection-grid">${skillCards.map((card) => renderComingCard({ ...card, status: "Planned" })).join("")}</div>`;
     }
-
     return `
       <article class="module-card live-module app-feature-card">
-        <div class="module-topline">
-          <span class="module-code teal">RS</span>
-          <span class="status-pill ready">Ready</span>
-        </div>
+        <div class="module-topline"><span class="module-code teal">RS</span><span class="status-pill ready">Mastery</span></div>
         <h3>Grade ${state.grade} Reading Skills</h3>
-        <p>${gradeSkills.length} skill paths with original English excerpts, leveled questions, answer keys, and text evidence.</p>
+        <p>${gradeSkills.length} skill mastery paths with original English excerpts. No fixed levels: correct answers raise the challenge, a mistake brings a similar question, and each skill shows its mastery score.</p>
         <div class="module-metrics">
           <span>${gradeSkills.length} skills</span>
-          <span>${currentSkill?.level_count || currentSkillLevels().length} levels each</span>
+          <span>${stats.mastered} mastered</span>
           <span>${formatNumber(stats.total)} questions</span>
         </div>
-        <div class="progress-track" aria-label="${currentPercent}% complete">
-          <span style="width: ${currentPercent}%"></span>
-        </div>
+        <div class="progress-track mastery-progress" aria-label="Average mastery ${currentPercent}%"><span style="width: ${currentPercent}%"></span></div>
         <button class="module-action primary" type="button" data-action="open-skill" data-skill="${escapeHtml(currentSkill?.skill_id || "")}">Continue Current Skill</button>
+        <button class="nav-button" type="button" data-action="mastery-reset-grade">Reset Reading Skills mastery (this grade)</button>
       </article>
-
       <div class="selection-grid native-selection-grid">
         ${gradeSkills.map((skill, index) => renderSkillCard(skill, index)).join("")}
       </div>
-
       <aside class="map-panel app-feature-card">
         <div class="map-title">
           <span class="module-code green">${escapeHtml(currentSkill?.code || "RS")}</span>
           <div>
-            <h3>${escapeHtml(currentSkill?.skill || "Reading Skills")} Map</h3>
-            <p>${currentStats.answered}/${currentStats.total} questions answered</p>
+            <h3>${escapeHtml(currentSkill?.skill || "Reading Skills")}</h3>
+            <p>${store.score >= 100 ? "🏆 Mastered" : `Mastery ${store.score}%`} · ${store.answered || 0} answered · Challenge ${masteryDotsHtml(store, cap)}</p>
           </div>
         </div>
-        <div class="progress-track" aria-label="${currentSkillPercent}% complete"><span style="width: ${currentSkillPercent}%"></span></div>
-        <div class="level-ribbon">
-          ${currentSkillLevels().map((unit) => renderRibbonLevel(unit.level)).join("")}
-        </div>
-      </aside>
-    `;
+        <div class="progress-track mastery-progress" aria-label="Mastery ${store.score}%"><span style="width: ${store.score}%"></span></div>
+        ${masteryCapNoteHtml(cap, store)}
+      </aside>`;
   }
 
   function renderSkillCard(skill, index) {
-    const stats = skillStats(skill);
-    const currentPercent = percent(stats.answered, stats.total);
+    const descriptor = masteryDescriptorSavvas(skill);
+    const store = masteryStoreFor(descriptor);
     const tones = ["teal", "blue", "amber", "rose", "green"];
-    const status = stats.answered ? "Continue" : "Ready";
+    const status = store.score >= 100 ? "Mastered ✓" : store.answered ? "Continue" : "Ready";
     return `
       <article class="mini-card clickable skill-app-card" role="button" tabindex="0" data-action="open-skill" data-skill="${escapeHtml(skill.skill_id)}">
         <span class="module-code ${tones[index % tones.length]}">${escapeHtml(skill.code || "RS")}</span>
         <div class="selection-card-copy">
           <p class="unit-week">Grade ${skill.grade} - Reading Skill</p>
           <h3>${escapeHtml(skill.skill)}</h3>
-          <p>${escapeHtml(skill.description || "Leveled reading skill practice")}</p>
-          <p class="access-line">Levels 1-3 Free - Levels 4-10 Premium</p>
-          <div class="selection-progress-row">
-            <div class="card-progress" aria-label="${currentPercent}% complete"><span style="width: ${currentPercent}%"></span></div>
-            <span>${stats.answered}/${stats.total}</span>
-          </div>
+          <p>${escapeHtml(skill.description || "Mastery reading skill practice")}</p>
+          ${masteryCardHtml(descriptor)}
         </div>
         <span class="status-pill ${status === "Ready" ? "ready" : "soft"}">${status}</span>
-      </article>
-    `;
+      </article>`;
   }
 
   function renderSelectionsDashboard() {
@@ -1376,7 +2575,7 @@
         </div>
         <h3>Grade ${state.grade} ${state.track === "grammar" ? "Grammar" : state.track === "spelling" ? "Spelling" : state.track === "skills" ? "Reading Skills" : "Selection"} Assessments</h3>
         <p>${selection ? (isLessonSyllabus()
-          ? state.track === "skills" ? `${syllabusLabel()} reading skills, one skill at a time, with original texts, leveled practice and standardized tests.`
+          ? state.track === "skills" ? `${syllabusLabel()} reading skills, one skill at a time: a mastery path with no fixed levels, plus a separate standardized test check.`
             : state.track === "grammar" ? `${syllabusLabel()} grammar lessons by topic, with leveled practice and standardized tests.`
             : state.track === "spelling" ? (isObelas() ? "Obelas spelling lessons from each lesson's spelling pattern, with leveled practice and standardized tests." : "HMH Into Reading spelling lessons from the exact word lists, with leveled practice and standardized tests.")
             : `${syllabusLabel()} reading lessons, one lesson for each text, with leveled practice and standardized tests.`
@@ -1388,6 +2587,7 @@
             <span>${stats.answered}/${stats.total} answered</span>
           </div>
           <button class="module-action primary" type="button" data-action="open-selection" data-selection="${escapeHtml(selection.selection_id)}">Continue Current ${state.track === "skills" ? "Skill" : "Selection"}</button>
+          ${state.track === "skills" ? `<button class="nav-button" type="button" data-action="mastery-reset-grade">Reset Reading Skills mastery (this grade)</button>` : ""}
         ` : ""}
       </article>
 
@@ -1439,27 +2639,30 @@
   }
 
   function renderSelectionCard(selection, index) {
+    const isSkill = selection.track === "skills";
     const stats = selectionStats(selection);
     const currentPercent = percent(stats.answered, stats.total);
     const perLevel = (selection.assessment_levels?.[0]?.questions || []).filter((q) => !q.retired).length || selection.assessment_levels?.[0]?.item_count || 0;
     const tone = index % 3 === 0 ? "teal" : index % 3 === 1 ? "blue" : "amber";
-    const status = stats.answered ? "Continue" : "Ready";
+    const descriptor = isSkill ? masteryDescriptorSelection(selection) : null;
+    const store = descriptor ? masteryStoreFor(descriptor) : null;
+    const status = store?.score >= 100 ? "Mastered ✓" : (isSkill ? store.answered : stats.answered) ? "Continue" : "Ready";
     return `
       <article class="mini-card clickable selection-app-card" role="button" tabindex="0" data-action="open-selection" data-selection="${escapeHtml(selection.selection_id)}">
         <span class="module-code ${tone}">${escapeHtml(selectionCodeLabel(selection))}</span>
         <div class="selection-card-copy">
           <p class="unit-week">${escapeHtml(selectionPlaceLabel(selection))}</p>
           <h3>${escapeHtml(selection.title)}</h3>
+          ${isSkill ? `<p>Mastery path — challenge rises as you succeed</p>${masteryCardHtml(descriptor)}` : `
           <p>${escapeHtml(selection.genre)} - ${perLevel} questions per level</p>
           <p class="access-line">Levels 1-3 Free - Levels 4-10 Premium</p>
           <div class="selection-progress-row">
             <div class="card-progress" aria-label="${currentPercent}% complete"><span style="width: ${currentPercent}%"></span></div>
             <span>${stats.answered}/${stats.total}</span>
-          </div>
+          </div>`}
         </div>
         <span class="status-pill ${status === "Ready" ? "ready" : "soft"}">${status}</span>
-      </article>
-    `;
+      </article>`;
   }
 
   function renderComingCard(card) {
@@ -1517,22 +2720,18 @@
     `;
   }
 
-  function renderRibbonLevel(level) {
-    const stats = levelStats(level);
-    const complete = stats.total && stats.answered === stats.total ? " complete" : "";
-    const locked = isLevelUnlocked(level) ? "" : " locked";
-    return `<span class="ribbon-node${complete}${locked}">${level}</span>`;
-  }
-
   function renderSelectionShell() {
     const selection = currentSelection();
-    if (!selection) return '<div class="empty-state">No reading selection has been loaded yet.</div>';
+    if (!selection) return `<div class="empty-state"><p>No reading selection has been loaded yet.</p>
+      <button class="nav-button primary" type="button" data-action="dashboard">Back</button></div>`;
+    if (selection.track === "skills" && state.selectionStage === "assessment" && state.selectionMode !== "standardized") return renderMasteryPlayer();
     return state.selectionStage === "assessment"
       ? renderSelectionAssessmentPlayer(selection)
       : renderSelectionDetailScreen(selection);
   }
 
   function renderSelectionDetailScreen(selection) {
+    if (selection.track === "skills") return renderMasteryDetail(selection);
     const stats = selectionStats(selection);
     const currentPercent = percent(stats.answered, stats.total);
     const standardized = selection.standardized_test?.questions || [];
@@ -1645,7 +2844,7 @@
           <span>${submitted ? `${stats.correct}/${stats.total} score` : "Results hidden"}</span>
         </div>
         <button class="module-action primary" type="button" data-action="start-selection-standardized">
-          ${stats.answered ? "Continue Test" : "Start Test"}
+          ${submitted ? "Retake Test" : stats.answered ? "Continue Test" : "Start Test"}
         </button>
       </article>
     `;
@@ -1653,8 +2852,23 @@
 
   function renderSelectionAssessmentPlayer(selection) {
     const questions = currentSelectionQuestions(selection);
-    if (!questions.length) return '<div class="empty-state">No questions are available for this assessment.</div>';
-    state.selectionQuestionIndex = clamp(state.selectionQuestionIndex, 0, questions.length - 1);
+    if (!questions.length) return `<div class="empty-state"><p>No questions are available for this assessment.</p>
+      <button class="nav-button primary" type="button" data-action="back-selection-detail">Back</button></div>`;
+    // Lapse guard (pass 8): the start handler checks access, but a
+    // restored assessment state (entitlement lapsed since the level
+    // was opened) rendered and graded premium questions on the free
+    // path. The SAVVAS player already re-checks on render; do the
+    // same here. Standardized mode is the free separate check and
+    // is never locked; Previous/Next stay free wherever a player
+    // is legitimately open.
+    if (state.selectionMode !== "standardized") {
+      const level = currentSelectionLevel(selection)?.level ?? state.selectionLevel;
+      if (!canAccessSelectionLevel(selection, level)) {
+        return `<div class="empty-state"><p>Level ${level} is a premium level. Your saved answers are kept safe.</p>
+          <button class="nav-button primary" type="button" data-action="back-selection-detail">Back</button></div>`;
+      }
+    }
+    state.selectionQuestionIndex = clamp(Math.floor(Number(state.selectionQuestionIndex) || 0), 0, questions.length - 1);
     const answered = questions.filter((question) => selectionItemProgress(question.item_id)).length;
     const currentPercent = percent(answered, questions.length);
     const label = state.selectionMode === "standardized"
@@ -1715,7 +2929,8 @@
             <p>${richText(question.stem)}</p>
           </div>
         </div>
-        <div class="choice-list">${renderChoiceButtons(question, saved, "selection-answer", reveal)}</div>
+        <div class="choice-list">${renderChoiceButtons(question, saved, "selection-answer", reveal,
+          state.selectionMode === "standardized" && Boolean(submitted))}</div>
         ${questions ? renderSelectionActionBar(questions) : ""}
         ${saved && reveal ? renderFeedbackPanel(question, saved, "Evidence habit") : ""}
         ${saved && !reveal ? `<div class="feedback neutral"><strong>Answer saved.</strong><br>Feedback will appear after you submit the assessment.</div>` : ""}
@@ -1739,52 +2954,25 @@
   }
 
   function renderPracticeShell() {
-    const stats = overallStats();
+    // Savvas skills now run on the mastery path; this shell is only the
+    // separate standardized-test check (no fixed level picker for skills).
+    if (state.track !== "skills") return renderDashboard();
+    if (state.skillMode !== "standardized" || state.level !== 11) return renderMasteryPlayer();
     return `
-      <div class="practice-layout app-practice-shell">
-        <aside class="level-panel native-level-rail" aria-label="Levels">
-          <div class="panel-heading">
-            <button class="back-button" type="button" data-action="dashboard">Home</button>
-            <strong>${stats.correct}/${stats.total}</strong>
-          </div>
-          <div class="level-list">${renderLevels()}</div>
-        </aside>
+      <div class="practice-layout app-practice-shell mastery-standardized-shell">
         <section class="practice-panel native-practice-panel" aria-live="polite">${renderPracticePanel()}</section>
-      </div>
-    `;
-  }
-
-  function renderLevels() {
-    return currentSkillLevels()
-      .map((unit) => {
-        const stats = levelStats(unit.level);
-        const active = unit.level === state.level ? " active" : "";
-        const unlocked = isLevelUnlocked(unit.level);
-        const locked = unlocked ? "" : " locked";
-        const complete = stats.total && stats.answered === stats.total ? " complete" : "";
-        const badgeClass = unit.level <= 3 || unlocked ? "free" : "locked";
-        const badgeText = unit.level === 11 ? "Test" : unit.level <= 3 ? "Free" : unlocked ? "Open" : "Locked";
-        return `
-          <button class="level-card${active}${locked}${complete}" type="button" data-action="level" data-level="${unit.level}">
-            <span class="level-number">${unit.level === 11 ? "ST" : unit.level}</span>
-            <span>
-              <span class="level-title">${unit.level === 11 ? "Standardized Test" : `Level ${unit.level}`}</span>
-              <span class="level-meta">${stats.answered}/${stats.total} answered - ${stats.correct} correct</span>
-            </span>
-            <span class="badge ${badgeClass}">${badgeText}</span>
-          </button>
-        `;
-      })
-      .join("");
+      </div>`;
   }
 
   function renderPracticePanel() {
     const { unit, items, index, item } = currentSkillItem();
     const skill = currentSkillPackage();
-    if (!unit) return '<div class="empty-state">No questions are available for this skill.</div>';
+    if (!unit) return `<div class="empty-state"><p>No questions are available for this skill.</p>
+      <button class="nav-button primary" type="button" data-action="mastery-back">Back to Mastery</button></div>`;
     const stats = levelStats(unit.level);
     if (!isLevelUnlocked(unit.level)) return renderLockedLevel(unit, stats);
-    if (!item) return '<div class="empty-state">No questions are available for this level.</div>';
+    if (!item) return `<div class="empty-state"><p>No questions are available for this level.</p>
+      <button class="nav-button primary" type="button" data-action="mastery-back">Back to Mastery</button></div>`;
 
     const currentPercent = percent(stats.answered, stats.total);
     const saved = itemProgress(item.question.item_id);
@@ -1796,10 +2984,10 @@
           <button class="back-button" type="button" data-action="dashboard">Home</button>
           <div>
             <p class="practice-kicker">${escapeHtml(skill?.skill || "Reading Skill")}</p>
-            <h2>${unit.level === 11 ? "Standardized Test" : `Level ${unit.level}`}</h2>
-            <div class="practice-meta">${unit.level_name || "Reading Skill Practice"} - Question ${index + 1} of ${items.length}</div>
+            <h2>Standardized Test</h2>
+            <div class="practice-meta">Separate check — does not change your mastery score · Question ${index + 1} of ${items.length}</div>
           </div>
-          <button class="listen-button mobile-level-button" type="button" data-action="skill-level-sheet">Levels</button>
+          <button class="listen-button" type="button" data-action="mastery-back">Back to Mastery</button>
         </section>
 
         <div class="question-progress" aria-label="${currentPercent}% answered">
@@ -1840,7 +3028,7 @@
           <h2>${unit.level === 11 ? "Standardized Test" : `Level ${unit.level}`}</h2>
           <div class="practice-meta">${unit.level_name || "Reading Skill Practice"} - Premium level</div>
         </div>
-        <button class="listen-button mobile-level-button" type="button" data-action="skill-level-sheet">Levels</button>
+        <button class="listen-button" type="button" data-action="mastery-back">Back to Mastery</button>
       </div>
 
       <div class="locked-panel">
@@ -1890,7 +3078,7 @@
     `;
   }
 
-  function renderChoiceButtons(question, saved, action, reveal) {
+  function renderChoiceButtons(question, saved, action, reveal, disabled = false) {
     return Object.entries(question.choices || {})
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([letter, text]) => {
@@ -1902,7 +3090,7 @@
         else if (saved && reveal && correct) className += " correct";
         else if (selected) className += " selected";
         return `
-          <button class="${className}" type="button" data-action="${action}" data-item="${escapeHtml(question.item_id)}" data-choice="${letter}" aria-pressed="${selected ? "true" : "false"}">
+          <button class="${className}" type="button" data-action="${action}" data-item="${escapeHtml(question.item_id)}" data-choice="${letter}" aria-pressed="${selected ? "true" : "false"}" ${disabled ? "disabled" : ""}>
             <span class="choice-letter">${letter}</span>
             <span>${richText(text)}</span>
           </button>
@@ -1929,11 +3117,64 @@
     `;
   }
 
+  function currentSpeakQuestionId() {
+    if (masteryPlayerOpen()) {
+      const descriptor = currentMasteryDescriptor();
+      return descriptor ? masteryCurrentId(ensureMasteryCurrent(descriptor)) : null;
+    }
+    if (selectionPlayerOpen(currentSelection())) {
+      const selection = currentSelection();
+      return currentSelectionQuestions(selection)[state.selectionQuestionIndex]?.item_id || null;
+    }
+    if (state.view === "practice" && state.skillMode === "standardized"
+      && state.level === 11) {
+      return currentSkillItem().item?.question.item_id || null;
+    }
+    return null;
+  }
+
+  function findQuestionById(itemId) {
+    // Scope to the current player: duplicate item ids elsewhere must
+    // never make Listen/answering act on a different question. Pass 7:
+    // the selection search used leveled+standardized combined, so a
+    // standardized question sharing an id with a leveled one was
+    // spoken and graded as the leveled question; and a miss in the
+    // current player fell through to a global search. Search the
+    // current mode's questions first, then this selection, and never
+    // leave the current player/selection while in one.
+    if (state.view === "mastery") {
+      return currentMasteryDescriptor()?.byId.get(itemId)?.question || null;
+    }
+    if (state.view === "selection") {
+      const selection = currentSelection();
+      if (!selection) return null;
+      return currentSelectionQuestions(selection).find((entry) => entry.item_id === itemId)
+        || selectionAllQuestions(selection).find((entry) => entry.item_id === itemId)
+        || null;
+    }
+    if (state.view === "practice") {
+      return currentSkillItem().items.map((entry) => entry.question)
+        .find((entry) => entry.item_id === itemId) || null;
+    }
+    return [...selections.flatMap((sel) => selectionAllQuestions(sel)),
+      ...skillPackages.flatMap((skill) => [...skillAllQuestions(skill),
+        ...(skill.standardized_test?.passages || []).flatMap((passage) => passage.questions || [])])]
+      .find((entry) => entry.item_id === itemId) || null;
+  }
+
   function chooseAnswer(itemId, choice) {
-    const question = skillPackages
-      .flatMap((skill) => skillAllQuestions(skill))
-      .find((entry) => entry.item_id === itemId);
-    if (!question) return;
+    // Only the standardized question on screen can be answered here:
+    // outside the practice player findQuestionById falls back to a
+    // global search, so a stale button on the dashboard used to
+    // record answers for questions never shown, premium included,
+    // and a non-current standardized question could be pre-answered
+    // (pass 9; same scoping as pass 8 fix 5). Changing the current
+    // standardized answer remains the existing product behaviour.
+    if (state.view !== "practice" || state.skillMode !== "standardized"
+      || state.level !== 11) return;
+    if (itemId !== currentSkillItem().item?.question.item_id) return;
+    const question = findQuestionById(itemId);
+    if (!question || question.choices?.[choice] == null) return;
 
     progress[itemId] = {
       selected: choice,
@@ -1945,11 +3186,37 @@
     refreshSkillQuestion();
   }
 
+  function selectionPlayerOpen(selection) {
+    // The selection assessment player is on screen (the skills
+    // level-mode surface is the mastery player, not this one).
+    return state.view === "selection" && state.selectionStage === "assessment"
+      && !(selection?.track === "skills" && state.selectionMode !== "standardized");
+  }
   function chooseSelectionAnswer(itemId, choice) {
-    const question = selections
-      .flatMap((selection) => selectionAllQuestions(selection))
-      .find((entry) => entry.item_id === itemId);
-    if (!question) return;
+    const selection = currentSelection();
+    if (!selectionPlayerOpen(selection)) return;
+    const question = findQuestionById(itemId);
+    if (!selection || !question) return;
+    // Isolation guards (pass 8): only a question in the current
+    // mode's set can be answered here (standardized mode could
+    // record answers for leveled/mastery-pool items and vice versa
+    // through a stale button), only with a real choice, never in a
+    // premium level the entitlement no longer covers (lapse), and
+    // never after the standardized test was submitted — feedback
+    // reveals the correct answers then, so flipping choices used
+    // to rewrite the submitted score to 100%. Retaking is the
+    // explicit Retake Test path, which clears the old records.
+    // Previous/Next navigation is untouched and stays free.
+    if (!currentSelectionQuestions(selection).some((entry) => entry.item_id === itemId)) return;
+    // Current question only, as in the mastery and Savvas standardized
+    // players: a stale button used to pre-answer a later standardized/
+    // level question that had never been shown (pass 10).
+    if (currentSelectionQuestions(selection)[state.selectionQuestionIndex]?.item_id !== itemId) return;
+    if (question.choices?.[choice] == null) return;
+    if (state.selectionMode === "standardized") {
+      if (submittedSelectionTests[selection.selection_id]) return;
+    } else if (!canAccessSelectionLevel(selection,
+      currentSelectionLevel(selection)?.level ?? state.selectionLevel)) return;
 
     selectionProgress[itemId] = {
       selected: choice,
@@ -1987,6 +3254,7 @@
     progress = {};
     selectionProgress = {};
     submittedSelectionTests = {};
+    masteryProgress = {};
     premiumUnlocked = false;
     state = { ...defaultState };
     saveState();
@@ -2078,6 +3346,10 @@
             <small>Business country: ${escapeHtml(commercialConfig.BUSINESS_COUNTRY || "Not configured")}</small>
           </div>
 
+          ${state.track === "skills" ? `<button class="sheet-option" type="button" data-action="mastery-reset-grade">
+            <span>Reset Reading Skills Mastery</span>
+            <small>Clear mastery scores for this syllabus and grade on this device</small>
+          </button>` : ""}
           <div class="danger-zone">
             <button class="sheet-option destructive" type="button" data-action="reset-progress">
               <span>Reset Progress</span>
@@ -2090,9 +3362,20 @@
   }
 
   function showSkillLevelSheet() {
+    const descriptor = currentMasteryDescriptor();
+    const store = descriptor ? masteryStoreFor(descriptor) : newMasteryStore();
+    const cap = descriptor ? masteryCap(descriptor) : { unlocked: false, capDiff: 3, capScore: 70 };
     showBottomSheet({
-      title: "Choose Level",
-      body: `<div class="sheet-level-list">${renderLevels()}</div>`,
+      title: "Mastery Path",
+      body: `
+        <p class="sheet-copy">Reading Skills have no fixed levels. Correct answers raise your mastery score and challenge dots; a mistake shows the correct answer and evidence, then a similar question on the same part of the skill. Previous and Next are always free — you may skip and come back. Skipped questions count as not yet answered, so the challenge rises only when most questions you meet are answered correctly, The first few skips are free; skipping many recent questions can lower mastery by 1 point at a time or pause it — a note in the player tells you whenever that happens.</p>
+        <p class="sheet-copy">Mastery ${store.score}% · Challenge ${masteryDotsHtml(store, cap)}</p>
+        ${masteryCapNoteHtml(cap, store)}
+        ${masterySkipNoteHtml(store, cap, null)}
+        <div class="unlock-actions">
+          <button class="nav-button primary" type="button" data-action="mastery-back">Back to Mastery</button>
+          <button class="nav-button" type="button" data-action="mastery-reset">Reset this skill</button>
+        </div>`,
     });
   }
 
@@ -2245,6 +3528,17 @@
       return;
     }
 
+    if (state.view === "mastery") {
+      const descriptor = currentMasteryDescriptor();
+      const item = descriptor ? currentMasteryItem(descriptor, ensureMasteryCurrent(descriptor)) : null;
+      showBottomSheet({
+        title: item?.passageTitle || "Reading Passage",
+        wide: true,
+        body: `<div class="reader-mode"><div class="passage-text">${escapeHtml(item?.passageText || "")}</div>
+          <button class="listen-button" type="button" data-speak="${escapeHtml(item?.passageReadAloud || "")}">Listen</button></div>`,
+      });
+      return;
+    }
     const current = currentSkillItem();
     showBottomSheet({
       title: current.item?.passage.title || "Reading Passage",
@@ -2270,19 +3564,15 @@
   }
 
   function showSkillCompletionModal() {
-    const stats = levelStats(state.level);
-    const nextLevel = Math.min(10, state.level + 1);
+    const stats = levelStats(11);
     showModal({
-      title: `Level ${state.level} Complete`,
-      body: `Score: ${stats.correct}/${stats.total}. Accuracy: ${percent(stats.correct, stats.total)}%.`,
+      title: "Standardized Test Complete",
+      body: `Score: ${stats.correct}/${stats.total}. Accuracy: ${stats.total ? Math.round((stats.correct / stats.total) * 100) : 0}%. This separate check does not change your mastery score.`,
       actions: `
-        <button class="nav-button" type="button" data-action="dashboard">Back to Home</button>
         <button class="nav-button" type="button" data-layer-close="modal">Review Answers</button>
-        <button class="nav-button primary" type="button" data-action="level" data-level="${nextLevel}" ${state.level === 10 ? "disabled" : ""}>Continue</button>
-      `,
+        <button class="nav-button primary" type="button" data-action="mastery-back">Back to Mastery</button>`,
     });
   }
-
 
   function showReviewBeforeFinish() {
     const selection = currentSelection();
@@ -2424,6 +3714,8 @@
   }
 
   function moveSkillQuestion(delta) {
+    if (state.view !== "practice" || state.skillMode !== "standardized"
+      || state.level !== 11) return;
     const current = currentSkillItem();
     const nextIndex = clamp(current.index + delta, 0, current.items.length - 1);
     state.skillQuestionIndex = nextIndex;
@@ -2434,6 +3726,7 @@
 
   function moveSelectionQuestion(delta) {
     const selection = currentSelection();
+    if (!selectionPlayerOpen(selection)) return;
     const questions = currentSelectionQuestions(selection);
     const currentQuestion = questions[state.selectionQuestionIndex];
     state.selectionQuestionIndex = clamp(state.selectionQuestionIndex + delta, 0, questions.length - 1);
@@ -2444,6 +3737,14 @@
   function firstUnansweredIndex(questions, progressLookup) {
     const index = questions.findIndex((question) => !progressLookup(question.item_id));
     return index >= 0 ? index : 0;
+  }
+
+  // Destructive confirmations only act while their modal is open: a
+  // stale reset-now/mastery-reset-now button used to wipe progress
+  // with no confirmation ever shown (pass 10).
+  function modalActionOpen(action) {
+    return Boolean(layers.modal.innerHTML)
+      && layers.modal.innerHTML.includes(`data-action="${action}"`);
   }
 
   document.addEventListener("click", (event) => {
@@ -2463,10 +3764,15 @@
     const speakQuestionButton = event.target.closest("[data-speak-question]");
     if (speakQuestionButton) {
       const itemId = speakQuestionButton.dataset.speakQuestion;
-      const question = [...selections.flatMap((sel) => selectionAllQuestions(sel)),
-        ...skillPackages.flatMap((skill) => skillAllQuestions(skill))]
-        .find((entry) => entry.item_id === itemId);
-      if (question) speak(questionSpeechText(question));
+      // Listen speaks only the question on screen: findQuestionById
+      // falls back to a global search off-player, so a stale button on
+      // the dashboard used to read out unseen (premium/standardized)
+      // questions and choices, and a non-current question could be
+      // heard early inside a player (pass 10).
+      if (itemId && itemId === currentSpeakQuestionId()) {
+        const question = findQuestionById(itemId);
+        if (question) speak(questionSpeechText(question));
+      }
       return;
     }
 
@@ -2663,8 +3969,9 @@
     }
 
     if (action === "open-module") {
-      state.view = "practice";
+      state.view = "mastery";
       state.track = "skills";
+      state.skillMode = "mastery";
       state.skillId = firstSkillForGrade(state.grade)?.skill_id || state.skillId;
       state.level = 1;
       state.passage = 0;
@@ -2676,10 +3983,11 @@
     }
 
     if (action === "open-skill") {
-      const requestedSkill = skillsForGrade(state.grade).find((skill) => skill.skill_id === actionButton.dataset.skill) || firstSkillForGrade(state.grade);
+      const requestedSkill = skillsForGrade(state.grade).find((skill) => skill.skill_id === actionButton.dataset.skill);
       if (!requestedSkill) return;
-      state.view = "practice";
+      state.view = "mastery";
       state.track = "skills";
+      state.skillMode = "mastery";
       state.skillId = requestedSkill.skill_id;
       state.level = 1;
       state.passage = 0;
@@ -2696,19 +4004,21 @@
     }
 
     if (action === "level") {
+      // Skills have no fixed level picker; level 11 is only the separate
+      // standardized check, everything else returns to the mastery path.
       const level = Number(actionButton.dataset.level);
-      const unit = currentSkillLevels().find((entry) => entry.level === level);
-      if (!unit) return;
-      if (!isLevelUnlocked(level)) {
-        showLockedLevelSheet(unit);
-        return;
-      }
       closeModal();
       closeSheet();
-      state.level = level;
-      state.passage = 0;
-      state.skillQuestionIndex = 0;
-      state.view = "practice";
+      if (level === 11 && currentSkillLevels().some((entry) => entry.level === 11)) {
+        state.level = 11;
+        state.skillMode = "standardized";
+        state.passage = 0;
+        state.skillQuestionIndex = 0;
+        state.view = "practice";
+      } else {
+        state.skillMode = "mastery";
+        state.view = "mastery";
+      }
       saveState();
       stopSpeech(false);
       render({ direction: "push" });
@@ -2722,7 +4032,10 @@
     }
 
     if (action === "prev-passage" || action === "next-passage") {
+      if (state.view !== "practice" || state.skillMode !== "standardized"
+        || state.level !== 11) return;
       const unit = currentUnit();
+      if (!unit?.passages?.length) return;
       const delta = action === "prev-passage" ? -1 : 1;
       const nextPassage = clamp(state.passage + delta, 0, unit.passages.length - 1);
       state.passage = nextPassage;
@@ -2734,8 +4047,12 @@
     }
 
     if (action === "jump") {
+      if (state.view !== "practice" || state.skillMode !== "standardized"
+        || state.level !== 11) return;
       const unit = currentUnit();
-      const passageIndex = Number(actionButton.dataset.passage);
+      if (!unit?.passages?.length) return;
+      const passageIndex = clamp(Math.floor(Number(actionButton.dataset.passage)) || 0,
+        0, unit.passages.length - 1);
       state.passage = passageIndex;
       state.skillQuestionIndex = firstQuestionIndexForPassage(unit, passageIndex);
       saveState();
@@ -2757,13 +4074,96 @@
     }
 
     if (action === "finish-skill-level") {
+      if (state.view !== "practice" || state.skillMode !== "standardized"
+        || state.level !== 11) return;
       showSkillCompletionModal();
       return;
     }
 
+    if (action === "start-mastery") {
+      if (state.view !== "selection" || state.selectionStage !== "detail"
+        || currentSelection()?.track !== "skills") return;
+      state.track = "skills";
+      state.skillMode = "mastery";
+      state.view = "mastery";
+      saveState();
+      stopSpeech(false);
+      render({ direction: "push" });
+      return;
+    }
+
+    if (action === "mastery-answer") {
+      chooseMasteryAnswer(actionButton.dataset.item, actionButton.dataset.choice);
+      return;
+    }
+
+    if (action === "mastery-next") { moveMastery(1); return; }
+    if (action === "mastery-prev") { moveMastery(-1); return; }
+
+    if (action === "mastery-back") {
+      closeModal();
+      closeSheet();
+      const fromStandardized = state.view === "practice";
+      state.skillMode = "mastery";
+      if (fromStandardized && state.track === "skills") {
+        state.view = "mastery";
+      } else if (isLessonSyllabus() && state.track === "skills") {
+        state.view = "selection";
+        state.selectionStage = "detail";
+        state.selectionMode = "level";
+      } else {
+        state.view = "dashboard";
+      }
+      saveState();
+      stopSpeech(false);
+      render({ direction: "pop" });
+      return;
+    }
+
+    if (action === "mastery-standardized") {
+      if (!masteryPlayerOpen()) return;
+      closeModal();
+      closeSheet();
+      if (isLessonSyllabus()) {
+        const selection = currentSelection();
+        state.standardizedReturn = "mastery";
+        state.selectionMode = "standardized";
+        state.selectionStage = "assessment";
+        state.view = "selection";
+        state.selectionQuestionIndex = firstUnansweredIndex(currentSelectionQuestions(selection), selectionItemProgress);
+      } else {
+        state.level = 11;
+        state.skillMode = "standardized";
+        state.passage = 0;
+        state.skillQuestionIndex = 0;
+        state.view = "practice";
+      }
+      saveState();
+      stopSpeech(false);
+      render({ direction: "push" });
+      return;
+    }
+
+    if (action === "mastery-reset") { closeSheet(); showMasteryResetModal("skill"); return; }
+    if (action === "mastery-reset-now") {
+      if (modalActionOpen("mastery-reset-now")) resetMasterySkill();
+      return;
+    }
+    if (action === "mastery-reset-grade") { closeSheet(); showMasteryResetModal("grade"); return; }
+    if (action === "mastery-reset-grade-now") {
+      if (modalActionOpen("mastery-reset-grade-now")) resetMasteryGrade();
+      return;
+    }
+
     if (action === "open-selection") {
+      const opened = selections.find((entry) => entry.selection_id === actionButton.dataset.selection);
+      // Only a card for the current syllabus/grade/track opens: an
+      // unknown/stale id used to flip the saved syllabus/track and
+      // land on an empty or wrong selection (pass 10).
+      if (!opened || opened.grade !== state.grade
+        || (opened.syllabus || "myview") !== state.syllabus
+        || selectionTrack(opened) !== state.track) return;
       state.view = "selection";
-      const opened = selections.find((entry) => entry.selection_id === actionButton.dataset.selection) || {};
       state.syllabus = opened.syllabus || "myview";
       state.track = selectionTrack(opened);
       state.selectionId = actionButton.dataset.selection || state.selectionId || defaultSelectionId;
@@ -2788,7 +4188,13 @@
     }
 
     if (action === "start-selection-level") {
+      if (state.view !== "selection") return;
       const selection = currentSelection();
+      if (selection?.track === "skills") {
+        state.view = "mastery"; state.skillMode = "mastery";
+        saveState(); stopSpeech(false); render({ direction: "push" });
+        return;
+      }
       const level = Math.min(11, Math.max(1, Number(actionButton.dataset.level) || 1));
       if (!canAccessSelectionLevel(selection, level)) {
         showPurchaseSheet(selection, level);
@@ -2815,8 +4221,21 @@
     }
 
     if (action === "start-selection-standardized") {
+      // Start/Continue/Retake lives on the detail card only: a stale
+      // button elsewhere used to clear a submitted test and its
+      // answers with no Retake confirmation surface shown (pass 10).
+      if (state.view !== "selection" || state.selectionStage !== "detail") return;
       const selection = currentSelection();
       const questions = selection?.standardized_test?.questions || [];
+      // Retake (pass 8): a submitted test's answers are locked in
+      // the player, so starting again from the detail card is the
+      // explicit fresh attempt — clear the submitted flag and the
+      // standardized records only; mastery is untouched.
+      if (selection && submittedSelectionTests[selection.selection_id]) {
+        delete submittedSelectionTests[selection.selection_id];
+        questions.forEach((question) => { delete selectionProgress[question.item_id]; });
+      }
+      state.standardizedReturn = "detail";
       state.selectionMode = "standardized";
       state.selectionStage = "assessment";
       state.selectionQuestionIndex = firstUnansweredIndex(currentSelectionQuestions(selection), selectionItemProgress);
@@ -2829,6 +4248,17 @@
     if (action === "back-selection-detail") {
       closeModal();
       closeSheet();
+      if (state.standardizedReturn === "mastery" && state.track === "skills" && isLessonSyllabus()) {
+        state.standardizedReturn = "detail";
+        state.selectionMode = "level";
+        state.selectionStage = "detail";
+        state.skillMode = "mastery";
+        state.view = "mastery";
+        saveState();
+        stopSpeech(false);
+        render({ direction: "pop" });
+        return;
+      }
       state.selectionStage = "detail";
       state.selectionQuestionIndex = 0;
       saveState();
@@ -2848,12 +4278,17 @@
     }
 
     if (action === "review-before-finish") {
+      if (!selectionPlayerOpen(currentSelection())) return;
       showReviewBeforeFinish();
       return;
     }
 
     if (action === "review-jump") {
-      state.selectionQuestionIndex = Number(actionButton.dataset.index) || 0;
+      if (!selectionPlayerOpen(currentSelection())) return;
+      const reviewQuestions = currentSelectionQuestions(currentSelection());
+      state.selectionQuestionIndex = clamp(
+        Math.floor(Number(actionButton.dataset.index)) || 0,
+        0, Math.max(0, reviewQuestions.length - 1));
       closeSheet();
       stopSpeech(false);
       saveState();
@@ -2862,6 +4297,7 @@
     }
 
     if (action === "finish-selection-assessment") {
+      if (!selectionPlayerOpen(currentSelection())) return;
       closeSheet();
       const selection = currentSelection();
       if (state.selectionMode === "standardized") {
@@ -2875,7 +4311,12 @@
 
     if (action === "submit-standardized") {
       const selection = currentSelection();
-      if (!selection) return;
+      // Submit only from the open standardized player, once: a stale
+      // submit from the detail/level surface used to lock and reveal
+      // a test that had not been taken (pass 9).
+      if (!selection || !selectionPlayerOpen(selection)
+        || state.selectionMode !== "standardized"
+        || submittedSelectionTests[selection.selection_id]) return;
       submittedSelectionTests[selection.selection_id] = new Date().toISOString();
       closeSheet();
       saveState();
@@ -2885,6 +4326,9 @@
     }
 
     if (action === "review-standardized") {
+      const selection = currentSelection();
+      if (state.view !== "selection" || state.selectionMode !== "standardized"
+        || !selection || !submittedSelectionTests[selection.selection_id]) return;
       closeModal();
       state.selectionStage = "assessment";
       state.selectionQuestionIndex = 0;
@@ -2894,6 +4338,9 @@
     }
 
     if (action === "open-reader") {
+      if (!selectionPlayerOpen(currentSelection()) && !masteryPlayerOpen()
+        && !(state.view === "practice" && state.skillMode === "standardized"
+          && state.level === 11)) return;
       showReaderSheet();
       return;
     }
@@ -2915,20 +4362,20 @@
     }
 
     if (action === "reset-now") {
-      resetAllProgress();
+      if (modalActionOpen("reset-now")) resetAllProgress();
     }
   });
 
   document.addEventListener("change", (event) => {
     const speedPicker = event.target.closest("[data-speed-picker]");
     if (speedPicker) {
-      localStorage.setItem("passagePathSpeed", speedPicker.value);
+      storageSet("passagePathSpeed", speedPicker.value);
       speak("Hello! I will read at this speed.", { quiet: true });
       return;
     }
     const picker = event.target.closest("[data-voice-picker]");
     if (!picker) return;
-    localStorage.setItem(voiceKey, picker.value);
+    storageSet(voiceKey, picker.value);
     const short = picker.value.replace(/^Microsoft\s+/i, "").replace(/\s*-\s*English.*$/i, "").trim();
     speak(`Hello! I am ${short}. I will read for you.`, { quiet: true });
   });
@@ -2991,7 +4438,9 @@
     const direction = dx < 0 ? "next" : "prev";
     const action = player === "selection"
       ? direction === "next" ? "selection-next-question" : "selection-prev-question"
-      : direction === "next" ? "practice-next-question" : "practice-prev-question";
+      : player === "mastery"
+        ? direction === "next" ? "mastery-next" : "mastery-prev"
+        : direction === "next" ? "practice-next-question" : "practice-prev-question";
     const button = document.querySelector(`button[data-action='${action}']:not([disabled])`);
     button?.click();
   }, { passive: true });

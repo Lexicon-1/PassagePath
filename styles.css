@@ -3930,3 +3930,24 @@ summary:focus-visible {
 .intro-track .intro-badge{float:none;vertical-align:2px;font-size:10px;padding:2px 8px}
 .question-figure{margin:10px auto;text-align:center}
 .question-figure figcaption{font-weight:700;margin-top:6px}
+
+/* v168-stage Reading Skills mastery (staged, not published) */
+.mastery-score-box{display:flex;flex-direction:column;align-items:center;min-width:92px;padding:10px 14px;border-radius:16px;background:linear-gradient(135deg,#0f766e,#2563eb);color:#fff;box-shadow:0 6px 18px rgba(15,118,110,.28)}
+.mastery-score-box strong{font-size:28px;line-height:1}
+.mastery-score-box span{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.mastery-status{margin:14px 0;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.72);box-shadow:0 4px 16px rgba(31,41,55,.08)}
+.mastery-status-row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:10px;font-weight:700}
+.mastery-progress span{background:linear-gradient(90deg,#2563eb,#22c55e)}
+.mastery-dots{display:inline-flex;gap:4px;vertical-align:middle;margin-left:4px}
+.mastery-dot{width:11px;height:11px;border-radius:50%;background:#dbe3f5;display:inline-block}
+.mastery-dot.on{background:#f59e0b;box-shadow:0 0 0 2px rgba(245,158,11,.25)}
+.mastery-dot.locked{background:repeating-linear-gradient(45deg,#cbd5e1 0 3px,#e2e8f0 3px 6px)}
+.mastery-cap-note{margin:10px 0 0;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:9px 12px;font-size:14px;line-height:1.45}
+.mastery-skip-note{margin:10px 0 0;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:9px 12px;font-size:14px;line-height:1.45}
+.mastery-skip-note p{margin:0}
+.mastery-skip-note p+p{margin-top:6px}
+.mastery-feedback p{margin:8px 0 0;line-height:1.5}
+.mastery-player .choice-button:disabled{cursor:default;opacity:.92}
+.mastery-standardized-shell{grid-template-columns:1fr}
+@media (max-width:760px){.mastery-score-box{min-width:76px}.mastery-score-box strong{font-size:23px}}
+@media (max-width:420px){.mastery-status{padding:12px}.mastery-dot{width:9px;height:9px}.mastery-dots{gap:3px}.mastery-score-box{min-width:68px;padding:8px 10px}}
