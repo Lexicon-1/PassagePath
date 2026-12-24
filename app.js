@@ -172,15 +172,41 @@
     ...intoSetsOf(window.OBELAS_G2_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 2, i, "obelas")),
     ...[1,2].flatMap((g) => intoSetsOf(window["OBELAS_G"+g+"_READING_SKILLS"]).map((set, i) => normalizeIntoSet(set, "skills", g, i, "obelas"))),
   ];
-  const selections = [...(selectionsData.selections || []), ...intoSelections, ...obelasSelections];
+  // ---- Build Your English: Grammar (v171) ----
+  // 77 topics in 8 stages, explanation left / assessment right, levels
+  // 1-10 x10 + standardized 20. Data lazy-loaded only for this section.
+  const BUILD_STAGES = [[1,9,"Sentence foundations"],[10,19,"Determiners and quantity"],[20,27,"Adjectives and comparison"],[28,36,"Adverbials and prepositions"],[37,44,"Time and tenses"],[45,52,"Questions, negatives and commands"],[53,62,"Modals by function"],[63,77,"Advanced grammar"]];
+  const buildStageOf = (order) => BUILD_STAGES.findIndex(([a,b]) => order >= a && order <= b) + 1;
+  const buildSelections = (Array.isArray(window.GENERAL_ENGLISH_GRAMMAR) ? window.GENERAL_ENGLISH_GRAMMAR : []).map((topic, i) => {
+    const stage = buildStageOf(Number(topic.order) || i + 1);
+    const qs = (topic.questions || []).map((q) => ({ ...q, category: "grammar", choices_not_read_aloud: q.listen === true }));
+    return normalizeIntoSet({
+      selection_id: `build-grammar-${topic.order}`,
+      title: topic.title,
+      topic: topic.title,
+      curriculum: "Build Your English",
+      genre: "Grammar",
+      unit: stage, module: stage, week: Number(topic.order) || i + 1,
+      stage_name: BUILD_STAGES[stage - 1]?.[2] || "",
+      explanation: topic.explanation || "",
+      examples: topic.examples || [],
+      text_policy: topic.explanation || "",
+      read_aloud: `${topic.title}. ${topic.explanation || ""} Examples. ${(topic.examples || []).join(" ")}`,
+      vocabulary: [],
+      questions: qs.filter((q) => Number(q.level) >= 1),
+      standardized_test: { title: "Standardized Test", questions: qs.filter((q) => Number(q.level) === 0) },
+    }, "grammar", 1, i, "build");
+  });
+  const selections = [...(selectionsData.selections || []), ...intoSelections, ...obelasSelections, ...buildSelections];
   const isInto = () => state.syllabus === "into";
   const isObelas = () => state.syllabus === "obelas";
-  const isLessonSyllabus = () => isInto() || isObelas();
-  const gradesForSyllabus = () => (isInto() ? intoGrades : isObelas() ? obelasGrades : liveGrades);
-  const syllabusLabel = () => (isInto() ? "HMH Into Reading" : isObelas() ? "Obelas" : "Savvas myView Literacy");
+  const isBuild = () => state.syllabus === "build";
+  const isLessonSyllabus = () => isInto() || isObelas() || isBuild();
+  const gradesForSyllabus = () => (isInto() ? intoGrades : isObelas() ? obelasGrades : isBuild() ? [1] : liveGrades);
+  const syllabusLabel = () => (isInto() ? "HMH Into Reading" : isObelas() ? "Obelas" : isBuild() ? "Build Your English" : "Savvas myView Literacy");
 
   let bootSyllabus = "myview";
-  try { const bs = JSON.parse(localStorage.getItem(stateKey) || "null")?.syllabus; bootSyllabus = bs === "into" || bs === "obelas" ? bs : "myview"; } catch (e) { /* default myView */ }
+  try { const bs = JSON.parse(localStorage.getItem(stateKey) || "null")?.syllabus; bootSyllabus = bs === "into" || bs === "obelas" || bs === "build" ? bs : "myview"; } catch (e) { /* default myView */ }
   if (!skillPackages.length && !selections.length && bootSyllabus === "myview") {
     appRoot.innerHTML = '<div class="empty-state">Content could not be loaded.</div>';
     return;
@@ -346,8 +372,8 @@
 
   function normalizeState(value) {
     const requestedGrade = Number(value?.grade) || defaultGrade;
-    const syllabus = value?.syllabus === "into" || value?.syllabus === "obelas" ? value.syllabus : "myview";
-    const grade = (syllabus === "into" ? intoGrades : syllabus === "obelas" ? obelasGrades : liveGrades).includes(requestedGrade) ? requestedGrade : (syllabus === "obelas" ? 1 : defaultGrade);
+    const syllabus = value?.syllabus === "into" || value?.syllabus === "obelas" || value?.syllabus === "build" ? value.syllabus : "myview";
+    const grade = syllabus === "build" ? 1 : (syllabus === "into" ? intoGrades : syllabus === "obelas" ? obelasGrades : liveGrades).includes(requestedGrade) ? requestedGrade : (syllabus === "obelas" ? 1 : defaultGrade);
     const inSyllabus = (selection) => (selection.syllabus || "myview") === syllabus;
     const gradeSelection = selections.find((selection) => selection.grade === grade && inSyllabus(selection))?.selection_id || defaultSelectionId;
     const requestedSelection = selections.find((selection) => selection.selection_id === value?.selectionId && selection.grade === grade && inSyllabus(selection));
@@ -358,7 +384,7 @@
       ...defaultState,
       ...value,
       grade,
-      track: ["skills","grammar","spelling"].includes(value?.track) && true ? value.track : "selections",
+      track: syllabus === "build" ? "grammar" : ["skills","grammar","spelling"].includes(value?.track) && true ? value.track : "selections",
       skillId: gradeSkill?.skill_id || defaultSkillId,
       syllabus,
       introDone: value?.introDone === true,
@@ -2233,6 +2259,7 @@
   // Loader group for a syllabus+track; a change means the lazy data set on
   // this page is wrong, so we save state and reload (intro skipped once).
   function loadedGroupFor(syllabus, track) {
+    if (syllabus === "build") return "grammar";
     if (syllabus === "into" || syllabus === "obelas") return track === "skills" ? "skills" : track;
     return (track === "grammar" || track === "spelling") ? "gs" : (track === "skills" ? "skills" : "selections");
   }
@@ -2314,7 +2341,17 @@
       { id: "spelling", cls: "spelling", icon: "🔤", title: "Spelling", meta: "Exact book words · listen, choose, master",
         sample: "Listen to the word in your head: mat.", q: "Which choice spells the word correctly?", choices: ["matt", "mat", "nat"], answer: 1 },
     ];
-    if (isLessonSyllabus()) {
+    if (isBuild()) {
+      tracks.splice(0, tracks.length,
+        { id: "grammar", cls: "grammar", icon: "🧩", title: "Grammar", meta: "77 topics in 8 stages · explanation, then practice step by step",
+          sample: "The young baker opened the shop.", q: "Which words tell us who the sentence is about?", choices: ["opened the shop", "The young baker", "the shop"], answer: 1 },
+        { id: "selections", cls: "reading", icon: "📖", title: "Reading", meta: "1,000 graded texts · coming soon", soon: true,
+          sample: "Reading texts are being prepared.", q: "Coming soon", choices: ["Soon"], answer: 0 },
+        { id: "spelling", cls: "spelling", icon: "🔤", title: "Spelling", meta: "Step-by-step spelling · coming soon", soon: true,
+          sample: "Spelling is being prepared.", q: "Coming soon", choices: ["Soon"], answer: 0 },
+        { id: "skills", cls: "skills", icon: "🧭", title: "Vocabulary", meta: "Words in context · coming soon", soon: true,
+          sample: "Vocabulary is being prepared.", q: "Coming soon", choices: ["Soon"], answer: 0 });
+    } else if (isLessonSyllabus()) {
       tracks[0].meta = "Lessons · Vocabulary → First Read → Close Read";
       tracks[1].meta = "One skill at a time — mastery path, no fixed levels";
       tracks[2].meta = isObelas() ? "Lesson grammar topics, applied in new sentences" : "Grammar by topic, applied in new sentences";
@@ -2350,14 +2387,18 @@
           <span class="intro-badge">LIVE · GRADES 1–2</span><b>Obelas</b>
           <small>Grades 1–2 live · reading, skills, grammar &amp; spelling</small>
         </button>
+        <button class="intro-card intro-build${isBuild() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="build" aria-pressed="${isBuild()}">
+          <span class="intro-badge">LIVE · GRAMMAR</span><b>Build Your English</b>
+          <small>For every learner · Grammar 77 topics live · Reading, Spelling &amp; Vocabulary coming soon</small>
+        </button>
 
-        <h2 class="intro-step">2 · Choose your grade</h2>
+        <h2 class="intro-step">2 · ${isBuild() ? "Your path" : "Choose your grade"}</h2>
         <div class="intro-grades" role="group" aria-label="Choose grade">
           ${gradesForSyllabus().map((grade) => {
             const soon = false;
             return `
             <button class="intro-grade intro-stone intro-g${grade}${grade === state.grade && introGradeChosen && !soon ? " selected" : ""}${soon ? " intro-grade-soon" : ""}" type="button"
-              data-action="${soon ? "intro-soon" : "intro-grade"}" data-grade="${grade}" data-name="${syllabusLabel()} Grade ${grade}" aria-pressed="${grade === state.grade && introGradeChosen && !soon}">G${grade}${soon ? "<small>SOON</small>" : ""}</button>`;
+              data-action="${soon ? "intro-soon" : "intro-grade"}" data-grade="${grade}" data-name="${syllabusLabel()} Grade ${grade}" aria-pressed="${grade === state.grade && introGradeChosen && !soon}">${isBuild() ? "Start" : `G${grade}`}${soon ? "<small>SOON</small>" : ""}</button>`;
           }).join("")}
         </div>
         <div class="intro-stones" aria-hidden="true">${gradesForSyllabus().map((g)=>`<span class="${introGradeChosen && g <= state.grade ? "built intro-g"+g : ""}"></span>`).join("")}</div>
@@ -2372,7 +2413,7 @@
         </div>
         ${preview ? `
         <div class="intro-sample intro-${preview.cls}-soft" aria-live="polite">
-          <p class="intro-sample-kicker">Sample · Grade ${state.grade} · ${preview.title}</p>
+          <p class="intro-sample-kicker">Sample${isBuild() ? "" : ` · Grade ${state.grade}`} · ${preview.title}</p>
           <p class="intro-sample-text">${preview.sample}</p>
           <p class="intro-sample-q">${preview.q}</p>
           <div class="intro-sample-choices">
@@ -2382,7 +2423,7 @@
           ${preview.soon
             ? `<button class="intro-start" type="button" data-action="intro-soon" data-name="${syllabusLabel()} ${preview.title}">${preview.title} — Coming Soon</button>`
             : `<button class="intro-start" type="button" data-action="intro-track" data-track="${preview.id}">Start ${preview.title} →</button>`}
-        </div>` : `<p class="intro-chosen">Your path: ${syllabusLabel()} → Grade ${state.grade} → tap a track to preview a sample.</p>`}
+        </div>` : `<p class="intro-chosen">Your path: ${syllabusLabel()}${isBuild() ? "" : ` → Grade ${state.grade}`} → tap a track to preview a sample.</p>`}
         ${renderSecondaryFooter()}
       </section>
     `;
@@ -2400,9 +2441,9 @@
       <section class="dashboard-shell app-home grade-${state.grade}">
         <section class="hero-band app-home-summary">
           <div class="hero-copy">
-            <span class="kicker">${syllabusLabel()} · Grade ${state.grade} Reading Studio</span>
+            <span class="kicker">${isBuild() ? "Build Your English · Grammar" : `${syllabusLabel()} · Grade ${state.grade} Reading Studio`}</span>
             <h2>PassagePath</h2>
-            <p>Reading, Grammar and Spelling Assessments</p>
+            <p>${isBuild() ? "Grammar step by step: explanation, examples, then practice" : "Reading, Grammar and Spelling Assessments"}</p>
           </div>
           <div class="hero-meter" aria-label="${currentPercent}% ${usingSkills ? "average mastery" : "complete"}">
             <div class="meter-ring" style="--value: ${currentPercent}">
@@ -2419,16 +2460,21 @@
 
         <section class="grade-band app-picker-band" aria-label="Grade">
           <div>
-            <div class="section-label">Current Grade</div>
-            <button class="grade-chip grade-${state.grade}" type="button" data-action="grade-sheet">Grade ${state.grade}<span aria-hidden="true"></span></button>
+            <div class="section-label">${isBuild() ? "Section" : "Current Grade"}</div>
+            ${isBuild() ? `<button class="grade-chip grade-1" type="button" data-action="intro-home">Grammar<span aria-hidden="true"></span></button>` : `<button class="grade-chip grade-${state.grade}" type="button" data-action="grade-sheet">Grade ${state.grade}<span aria-hidden="true"></span></button>`}
             <button class="intro-change-path" type="button" data-action="intro-home">Syllabus · Grade · Track</button>
           </div>
           <div class="grade-list" role="group" aria-label="Choose grade">
-            ${gradesForSyllabus().map((grade) => renderGradeButton(grade)).join("")}
+            ${isBuild() ? "" : gradesForSyllabus().map((grade) => renderGradeButton(grade)).join("")}
           </div>
         </section>
 
-        <nav class="track-tabs app-segmented" aria-label="Reading assessment tracks">
+        ${isBuild() ? `<nav class="track-tabs app-segmented" aria-label="Build Your English branches">
+          <button class="track-tab grammar active" type="button" data-action="track" data-track="grammar"><span class="tab-mark grammar-mark" aria-hidden="true">GR</span><span>Grammar</span></button>
+          <button class="track-tab selections" type="button" data-action="intro-soon" data-name="Build Your English Reading"><span class="tab-mark selections-mark" aria-hidden="true">RD</span><span>Reading · Soon</span></button>
+          <button class="track-tab spelling" type="button" data-action="intro-soon" data-name="Build Your English Spelling"><span class="tab-mark spelling-mark" aria-hidden="true">SP</span><span>Spelling · Soon</span></button>
+          <button class="track-tab skills" type="button" data-action="intro-soon" data-name="Build Your English Vocabulary"><span class="tab-mark skills-mark" aria-hidden="true">VB</span><span>Vocabulary · Soon</span></button>
+        </nav>` : `<nav class="track-tabs app-segmented" aria-label="Reading assessment tracks">
           <button class="track-tab skills ${state.track === "skills" ? "active" : ""}" type="button" data-action="track" data-track="skills">
             <span class="tab-mark skills-mark" aria-hidden="true">RS</span>
             <span>Reading Skills</span>
@@ -2446,7 +2492,7 @@
             <span class="tab-mark spelling-mark" aria-hidden="true">SP</span>
             <span>Spelling</span>
           </button>` : ""}
-        </nav>
+        </nav>`}
 
         <section class="dashboard-grid app-tab-panel">
           ${state.track === "skills" && !isLessonSyllabus() ? renderSkillsDashboard(masteryStats, currentPercent) : renderSelectionsDashboard()}
@@ -2573,16 +2619,16 @@
           <span class="module-code rose">MV</span>
           <span class="status-pill ${selection ? "ready" : "planned"}">${selection ? "Ready" : "Planned"}</span>
         </div>
-        <h3>Grade ${state.grade} ${state.track === "grammar" ? "Grammar" : state.track === "spelling" ? "Spelling" : state.track === "skills" ? "Reading Skills" : "Selection"} Assessments</h3>
+        <h3>${isBuild() ? "Build Your English · Grammar" : `Grade ${state.grade} ${state.track === "grammar" ? "Grammar" : state.track === "spelling" ? "Spelling" : state.track === "skills" ? "Reading Skills" : "Selection"} Assessments`}</h3>
         <p>${selection ? (isLessonSyllabus()
           ? state.track === "skills" ? `${syllabusLabel()} reading skills, one skill at a time: a mastery path with no fixed levels, plus a separate standardized test check.`
-            : state.track === "grammar" ? `${syllabusLabel()} grammar lessons by topic, with leveled practice and standardized tests.`
+            : state.track === "grammar" ? (isBuild() ? "77 grammar topics in 8 stages. Read the explanation on the left, then practise on the right, level by level." : `${syllabusLabel()} grammar lessons by topic, with leveled practice and standardized tests.`)
             : state.track === "spelling" ? (isObelas() ? "Obelas spelling lessons from each lesson's spelling pattern, with leveled practice and standardized tests." : "HMH Into Reading spelling lessons from the exact word lists, with leveled practice and standardized tests.")
             : `${syllabusLabel()} reading lessons, one lesson for each text, with leveled practice and standardized tests.`
           : `${escapeHtml(selection.curriculum)} selections by unit and week, with leveled practice and standardized tests.`) : "Publisher stories, paired passages, vocabulary, and spelling-linked reading checks."}</p>
         ${selection ? `
           <div class="module-metrics">
-            <span>${gradeSelections.length} ${state.track === "skills" ? "skills" : isLessonSyllabus() || state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
+            <span>${gradeSelections.length} ${isBuild() ? "topics" : state.track === "skills" ? "skills" : isLessonSyllabus() || state.track === "grammar" || state.track === "spelling" ? "lessons" : "selections"}</span>
             <span>${formatNumber(stats.total)} questions</span>
             <span>${stats.answered}/${stats.total} answered</span>
           </div>
@@ -2606,6 +2652,7 @@
   }
 
   function selectionPlaceLabel(selection) {
+    if (selection.syllabus === "build") return `Stage ${selection.unit} · ${selection.stage_name || ""} · Topic ${selection.week}`;
     if (selection.track === "skills") return selection.skill || selection.title;
     if (selection.syllabus === "obelas") return `Unit ${selection.unit} · Lesson ${selection.lesson || selection.week || ""}`.trim();
     if (selection.syllabus === "into") {
@@ -2616,6 +2663,7 @@
     return `Unit ${selection.unit} - Week ${selection.week}`;
   }
   function selectionCodeLabel(selection) {
+    if (selection.syllabus === "build") return `T${selection.week}`;
     if (selection.track === "skills") return "RS";
     if (selection.syllabus === "obelas") return `U${selection.unit}·L${selection.lesson || selection.week || 1}`;
     if (selection.syllabus === "into") {
@@ -2740,7 +2788,7 @@
         <section class="selection-header detail-header">
           <button class="back-button" type="button" data-action="dashboard">Back</button>
           <div>
-            <p class="practice-kicker">${escapeHtml(selection.curriculum)} - Grade ${selection.grade}</p>
+            <p class="practice-kicker">${selection.syllabus === "build" ? "Build Your English · Grammar" : `${escapeHtml(selection.curriculum)} - Grade ${selection.grade}`}</p>
             <h2>${escapeHtml(selection.title)}</h2>
             <div class="practice-meta">${escapeHtml(selectionPlaceLabel(selection))} - ${escapeHtml(selection.genre)}</div>
           </div>
@@ -2761,13 +2809,13 @@
         <section class="selection-overview native-detail-grid">
           <article class="selection-text-card app-reader-card">
             <div class="block-head">
-              <h3>Reading Source</h3>
+              <h3>${selection.syllabus === "build" ? "Grammar Explanation" : "Reading Source"}</h3>
               <button class="listen-button" type="button" data-speak="${escapeHtml(selection.read_aloud)}">Listen</button>
             </div>
-            <div class="publisher-note">
+            ${selection.syllabus === "build" ? `<div class="publisher-note build-explanation"><p>${escapeHtml(selection.explanation || selection.text_policy)}</p>${(selection.examples || []).length ? `<p><strong>Examples</strong></p><ul>${selection.examples.map((ex) => `<li>${escapeHtml(ex)}</li>`).join("")}</ul>` : ""}</div>` : `<div class="publisher-note">
               <strong>Publisher text not included.</strong>
               <p>${escapeHtml(selection.text_policy)}</p>
-            </div>
+            </div>`}
             <dl class="selection-facts">
               ${selection.essential_question ? `<div><dt>Essential Question</dt><dd>${escapeHtml(selection.essential_question)}</dd></div>` : ""}
               ${selection.weekly_question ? `<div><dt>Weekly Question</dt><dd>${escapeHtml(selection.weekly_question)}</dd></div>` : ""}
@@ -2884,7 +2932,7 @@
             <h2>${escapeHtml(selection.title)}</h2>
             <div class="practice-meta">${escapeHtml(label)} - Question ${state.selectionQuestionIndex + 1} of ${questions.length}</div>
           </div>
-          <button class="listen-button" type="button" data-action="open-reader">Open Passage</button>
+          <button class="listen-button" type="button" data-action="open-reader">${selection.syllabus === "build" ? "Open Explanation" : "Open Passage"}</button>
         </section>
 
         <div class="question-progress" aria-label="${currentPercent}% answered">
@@ -2894,14 +2942,14 @@
         <section class="assessment-grid">
           <article class="reader-panel">
             <div class="block-head">
-              <h3>Reading Context</h3>
+              <h3>${selection.syllabus === "build" ? "Grammar Explanation" : "Reading Context"}</h3>
               <button class="listen-button" type="button" data-speak="${escapeHtml(selection.read_aloud)}">Listen</button>
             </div>
-            <p class="question-excerpt">${escapeHtml(selection.essential_question || selection.weekly_question || selection.text_policy)}</p>
+            ${selection.syllabus === "build" ? `<div class="publisher-note build-explanation"><p>${escapeHtml(selection.explanation || selection.text_policy)}</p>${(selection.examples || []).length ? `<p><strong>Examples</strong></p><ul>${selection.examples.map((ex) => `<li>${escapeHtml(ex)}</li>`).join("")}</ul>` : ""}</div>` : `<p class="question-excerpt">${escapeHtml(selection.essential_question || selection.weekly_question || selection.text_policy)}</p>
             <div class="publisher-note">
               <strong>Publisher text not included.</strong>
               <p>${escapeHtml(selection.text_policy)}</p>
-            </div>
+            </div>`}
           </article>
           <div class="question-panel">
             <div data-selection-question-slot>
@@ -3853,8 +3901,9 @@
     }
 
     if (action === "intro-syllabus") {
-      state.syllabus = ["into", "obelas"].includes(actionButton.dataset.syllabus) ? actionButton.dataset.syllabus : "myview";
-      if (!gradesForSyllabus().includes(state.grade)) state.grade = isObelas() ? 1 : 5;
+      state.syllabus = ["into", "obelas", "build"].includes(actionButton.dataset.syllabus) ? actionButton.dataset.syllabus : "myview";
+      if (isBuild()) { state.grade = 1; state.track = "grammar"; }
+      else if (!gradesForSyllabus().includes(state.grade)) state.grade = isObelas() ? 1 : 5;
       introGradeChosen = false;
       introPreviewTrack = "";
       introSampleAnswered = "";
@@ -3949,6 +3998,7 @@
     }
 
     if (action === "grade") {
+      if (isBuild()) return;
       const grade = Number(actionButton.dataset.grade);
       if (!gradesForSyllabus().includes(grade)) return;
       state.grade = grade;
