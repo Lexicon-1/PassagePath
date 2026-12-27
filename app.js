@@ -234,6 +234,9 @@
     standardizedReturn: "detail", // where Back from a standardized check lands
     infoPage: defaultInfoPage,
     infoReturn: null,
+    buildReadingLevel: 1,
+    buildReadingTextId: "",
+    buildReadingQ: 0,
   };
 
   const restoredState = readJson(stateKey, readJson(legacyStateKey, defaultState));
@@ -384,14 +387,14 @@
       ...defaultState,
       ...value,
       grade,
-      track: syllabus === "build" ? "grammar" : ["skills","grammar","spelling"].includes(value?.track) && true ? value.track : "selections",
+      track: syllabus === "build" ? (value?.track === "selections" ? "selections" : "grammar") : ["skills","grammar","spelling"].includes(value?.track) && true ? value.track : "selections",
       skillId: gradeSkill?.skill_id || defaultSkillId,
       syllabus,
       introDone: value?.introDone === true,
       filmSeen: value?.filmSeen === true,
       // A restored mastery/practice view without the skills track is a
       // dead end (empty player, no Back): fall back to the dashboard.
-      view: (["practice","selection","info","intro","mastery"].includes(requestedView)
+      view: (["practice","selection","info","intro","mastery","buildreading"].includes(requestedView) && !(requestedView === "buildreading" && syllabus !== "build")
         && !(("mastery" === requestedView || "practice" === requestedView) && value?.track !== "skills"))
         ? requestedView : (value?.introDone === true ? "dashboard" : "intro"),
       skillMode: value?.skillMode === "standardized" ? "standardized" : "mastery",
@@ -411,6 +414,9 @@
       selectionQuestionIndex: Math.max(0, Math.floor(finiteNumber(value?.selectionQuestionIndex, 0))),
       infoPage: requestedInfoPage,
       infoReturn: sanitizeInfoReturn(value?.infoReturn),
+      buildReadingLevel: Math.min(100, Math.max(1, Math.floor(finiteNumber(value?.buildReadingLevel, 1)))),
+      buildReadingTextId: typeof value?.buildReadingTextId === "string" ? value.buildReadingTextId : "",
+      buildReadingQ: Math.min(4, Math.max(0, Math.floor(finiteNumber(value?.buildReadingQ, 0)))),
     };
   }
 
@@ -2208,6 +2214,7 @@
 
   function stopSpeech(announce = false) {
     speechQueueToken += 1;
+    document.querySelectorAll(".br-sentence.speaking").forEach((el) => el.classList.remove("speaking"));
     if (speechPauseTimer) clearTimeout(speechPauseTimer);
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
@@ -2223,7 +2230,7 @@
   }
 
   function render(options = {}) {
-    const screenName = state.view === "practice" ? "practice" : state.view === "selection" ? "selection" : state.view === "info" ? "info" : state.view === "intro" ? "intro" : state.view === "mastery" ? "mastery" : "home";
+    const screenName = state.view === "practice" ? "practice" : state.view === "selection" ? "selection" : state.view === "info" ? "info" : state.view === "intro" ? "intro" : state.view === "mastery" ? "mastery" : state.view === "buildreading" ? "buildreading" : "home";
     const direction = options.direction || (lastScreenName && lastScreenName !== screenName ? "push" : "fade");
     const screenHtml = screenName === "practice"
       ? renderPracticeShell()
@@ -2235,7 +2242,9 @@
             ? renderIntro()
             : screenName === "mastery"
               ? renderMasteryPlayer()
-              : renderDashboard();
+              : screenName === "buildreading"
+                ? renderBuildReadingScreen()
+                : renderDashboard();
 
     appRoot.innerHTML = `
       <div class="screen-container" data-screen-container>
@@ -2259,7 +2268,7 @@
   // Loader group for a syllabus+track; a change means the lazy data set on
   // this page is wrong, so we save state and reload (intro skipped once).
   function loadedGroupFor(syllabus, track) {
-    if (syllabus === "build") return "grammar";
+    if (syllabus === "build") return track === "selections" ? "reading" : "grammar";
     if (syllabus === "into" || syllabus === "obelas") return track === "skills" ? "skills" : track;
     return (track === "grammar" || track === "spelling") ? "gs" : (track === "skills" ? "skills" : "selections");
   }
@@ -2345,8 +2354,8 @@
       tracks.splice(0, tracks.length,
         { id: "grammar", cls: "grammar", icon: "🧩", title: "Grammar", meta: "77 topics in 8 stages · explanation, then practice step by step",
           sample: "The young baker opened the shop.", q: "Which words tell us who the sentence is about?", choices: ["opened the shop", "The young baker", "the shop"], answer: 1 },
-        { id: "selections", cls: "reading", icon: "📖", title: "Reading", meta: "1,000 graded texts · coming soon", soon: true,
-          sample: "Reading texts are being prepared.", q: "Coming soon", choices: ["Soon"], answer: 0 },
+        { id: "selections", cls: "reading", icon: "📖", title: "Reading", meta: "100 levels · 1,000 graded texts · 5 questions each",
+          sample: "Maya climbs the lighthouse steps. The big door is shut tight. She cannot find the brass key.", q: "What can Maya not find?", choices: ["The brass key", "The lighthouse", "The big door"], answer: 0 },
         { id: "spelling", cls: "spelling", icon: "🔤", title: "Spelling", meta: "Step-by-step spelling · coming soon", soon: true,
           sample: "Spelling is being prepared.", q: "Coming soon", choices: ["Soon"], answer: 0 },
         { id: "skills", cls: "skills", icon: "🧭", title: "Vocabulary", meta: "Words in context · coming soon", soon: true,
@@ -2388,8 +2397,8 @@
           <small>Grades 1–2 live · reading, skills, grammar &amp; spelling</small>
         </button>
         <button class="intro-card intro-build${isBuild() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="build" aria-pressed="${isBuild()}">
-          <span class="intro-badge">LIVE · GRAMMAR</span><b>Build Your English</b>
-          <small>For every learner · Grammar 77 topics live · Reading, Spelling &amp; Vocabulary coming soon</small>
+          <span class="intro-badge">LIVE · GRAMMAR + READING</span><b>Build Your English</b>
+          <small>For every learner · Grammar 77 topics · Reading 100 levels, 1,000 texts · Spelling &amp; Vocabulary coming soon</small>
         </button>
 
         <h2 class="intro-step">2 · ${isBuild() ? "Your path" : "Choose your grade"}</h2>
@@ -2429,6 +2438,176 @@
     `;
   }
 
+
+  // ---- Build Your English: Reading (v172) ----
+  // 100 levels x 10 texts x 5 questions. Band data (10 levels each) is
+  // fetched lazily as JSON only when a level is opened, so opening the
+  // app or the Grammar branch never downloads reading texts.
+  const buildReadingProgressKey = "passagePathBuildReadingProgress";
+  let buildReadingProgress = plainObject(readJson(buildReadingProgressKey, {}));
+  const buildReadingBands = {}; // band -> {status:"loading"|"ready"|"error", data}
+  const buildBandOf = (level) => Math.min(10, Math.max(1, Math.ceil(level / 10)));
+  function buildReadingAnsweredCount() {
+    return Object.values(buildReadingProgress).reduce((n, rec) => n + (rec && typeof rec === "object" ? Object.keys(rec).length : 0), 0);
+  }
+  function ensureBuildBand(band) {
+    const entry = buildReadingBands[band];
+    if (entry && entry.status !== "error") return entry;
+    const fresh = { status: "loading", data: null };
+    buildReadingBands[band] = fresh;
+    fetch(`data/build-reading-band-${String(band).padStart(2, "0")}.json?v=br172`)
+      .then((r) => { if (!r.ok) throw new Error("load"); return r.json(); })
+      .then((data) => { fresh.status = "ready"; fresh.data = data; if (state.view === "buildreading") render({ direction: "fade" }); })
+      .catch(() => { fresh.status = "error"; if (state.view === "buildreading") render({ direction: "fade" }); });
+    return fresh;
+  }
+  function buildLevelData(level) {
+    const entry = ensureBuildBand(buildBandOf(level));
+    if (entry.status !== "ready") return { entry, levelData: null };
+    return { entry, levelData: (entry.data.levels || []).find((l) => l.level === level) || null };
+  }
+  function buildTextScore(textId) {
+    const rec = buildReadingProgress[textId] || {};
+    return Object.keys(rec).length;
+  }
+  function renderBuildReadingDashboard() {
+    const answered = buildReadingAnsweredCount();
+    const bands = [];
+    for (let band = 1; band <= 10; band += 1) {
+      const levels = [];
+      for (let level = (band - 1) * 10 + 1; level <= band * 10; level += 1) {
+        levels.push(`<button class="br-level br-band-${band}${level === state.buildReadingLevel ? " current" : ""}" type="button" data-action="build-reading-level" data-level="${level}" aria-label="Reading level ${level}">${level}</button>`);
+      }
+      bands.push(`<div class="br-band"><div class="br-band-head"><strong>Levels ${(band - 1) * 10 + 1}–${band * 10}</strong><span>${band <= 2 ? "Starter" : band <= 4 ? "Growing" : band <= 6 ? "Confident" : band <= 8 ? "Advanced" : "Expert"} · 100 texts</span></div><div class="br-levels">${levels.join("")}</div></div>`);
+    }
+    return `
+      <article class="selection-hero app-feature-card">
+        <div class="module-topline"><span class="module-code rose">RD</span><span class="status-pill ready">Live · 100 levels</span></div>
+        <h3>Build Your English · Reading</h3>
+        <p>1,000 graded texts, ten at every level, five questions on each. Read the whole text, listen sentence by sentence, tap any sentence to hear from there, and use the highlighted vocabulary.</p>
+        <div class="module-metrics"><span>100 levels</span><span>1,000 texts</span><span>5,000 questions</span><span>${answered}/5,000 answered</span></div>
+        <button class="module-action primary" type="button" data-action="build-reading-level" data-level="${state.buildReadingLevel}">Continue Level ${state.buildReadingLevel}</button>
+      </article>
+      <div class="br-bands">${bands.join("")}</div>`;
+  }
+  function brHighlightVocab(sentence, vocabulary) {
+    let html = escapeHtml(sentence);
+    (vocabulary || []).forEach((v) => {
+      const word = String(v.word || "").trim();
+      if (!word) return;
+      const esc = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`\\b(${esc}(?:s|es|ed|ing|d)?)\\b`, "i");
+      html = html.replace(re, `<mark class="br-vocab" title="${escapeHtml(v.definition || "")}">$1</mark>`);
+    });
+    return html;
+  }
+  function renderBuildReadingScreen() {
+    const level = state.buildReadingLevel;
+    const { entry, levelData } = buildLevelData(level);
+    const head = `
+      <section class="dashboard-shell app-home grade-1">
+        <div class="br-topbar">
+          <button class="back-button" type="button" data-action="${state.buildReadingTextId ? "build-reading-texts" : "dashboard"}">Back</button>
+          <div><p class="practice-kicker">Build Your English · Reading</p><h2>Level ${level}${levelData?.cefr ? ` <span class="br-cefr">${escapeHtml(levelData.cefr)}</span>` : ""}</h2></div>
+        </div>`;
+    if (entry.status === "loading") return `${head}<div class="empty-state">Loading Level ${level} texts…</div></section>`;
+    if (entry.status === "error" || !levelData) return `${head}<div class="empty-state"><p>These texts could not load. Check your connection and try again.</p><button class="module-action primary" type="button" data-action="build-reading-retry">Try again</button></div></section>`;
+    const text = (levelData.texts || []).find((t) => t.id === state.buildReadingTextId);
+    if (!text) {
+      const cards = (levelData.texts || []).map((t, i) => {
+        const done = buildTextScore(t.id);
+        return `<article class="mini-card clickable selection-app-card br-text-card" role="button" tabindex="0" data-action="build-reading-text" data-text="${escapeHtml(t.id)}">
+          <span class="module-code ${["teal","blue","amber","rose","green"][i % 5]}">${i + 1}</span>
+          <div class="selection-card-copy"><p class="unit-week">${escapeHtml(t.genre)} · ${t.words} words</p><h3>${escapeHtml(t.title)}</h3>
+          <p>${done ? `${done}/5 questions answered` : "5 questions · highlighted vocabulary · listen along"}</p></div>
+          <span class="status-pill ${done === 5 ? "ready" : "soft"}">${done === 5 ? "Done ✓" : done ? "Continue" : "Ready"}</span></article>`;
+      }).join("");
+      return `${head}<div class="selection-grid native-selection-grid">${cards}</div>${renderSecondaryFooter()}</section>`;
+    }
+    const qIndex = Math.min(4, Math.max(0, state.buildReadingQ));
+    const question = text.questions[qIndex];
+    const record = buildReadingProgress[text.id] || {};
+    const selected = record[qIndex];
+    const answeredAll = Object.keys(record).length === 5;
+    const correctCount = text.questions.filter((q, i) => record[i] === q.answer_index).length;
+    const paragraphs = (text.paragraphs && text.paragraphs.length ? text.paragraphs : [text.sentences.map((_, i) => i)])
+      .map((idxs) => `<p class="br-para${text.genre === "Poem" ? " br-poem" : ""}">${idxs.map((i) => `<span class="br-sentence" role="button" tabindex="0" data-action="build-reading-sentence" data-index="${i}" title="Tap to listen from here">${brHighlightVocab(text.sentences[i] || "", text.vocabulary)}</span>`).join(" ")}</p>`).join("");
+    const letters = ["A", "B", "C", "D"];
+    const choices = question.choices.map((choice, i) => {
+      const cls = selected == null ? "" : i === question.answer_index ? " correct" : i === selected ? " incorrect" : "";
+      return `<button class="choice-button${cls}${selected === i ? " selected" : ""}" type="button" data-action="build-reading-answer" data-index="${i}" aria-pressed="${selected === i}"><span class="choice-letter">${letters[i]}</span><span>${escapeHtml(choice)}</span></button>`;
+    }).join("");
+    const feedback = selected == null ? "" : `<div class="feedback ${selected === question.answer_index ? "correct" : "incorrect"}" role="status">
+        <p><strong>${selected === question.answer_index ? "⭐ Well done!" : "Good try."}</strong>${selected === question.answer_index ? "" : ` Correct answer: <b>${escapeHtml(question.choices[question.answer_index])}</b>`}</p>
+        ${question.explanation ? `<p>${escapeHtml(question.explanation)}</p>` : ""}</div>`;
+    const dots = text.questions.map((q, i) => `<button class="br-dot${i === qIndex ? " current" : ""}${record[i] != null ? (record[i] === q.answer_index ? " right" : " wrong") : ""}" type="button" data-action="build-reading-q" data-index="${i}" aria-label="Question ${i + 1}">${i + 1}</button>`).join("");
+    const textIdx = levelData.texts.findIndex((t) => t.id === text.id);
+    return `${head}
+      <div class="br-player">
+        <article class="br-text-panel app-feature-card">
+          <div class="module-topline"><span class="module-code rose">${textIdx + 1}/10</span><span class="status-pill soft">${escapeHtml(text.genre)}</span></div>
+          <h3>${escapeHtml(text.title)}</h3>
+          ${text.genre === "News Report" ? `<p class="br-note">A practice report written for learning.</p>` : ""}
+          <div class="br-listen-row"><button class="listen-button" type="button" data-action="build-reading-listen">🔊 Listen to the text</button>${voicePickerHtml()}</div>
+          <p class="br-hint">Tap any sentence to listen from there. Highlighted words are your vocabulary.</p>
+          <div class="br-text">${paragraphs}</div>
+          ${(text.vocabulary || []).length ? `<div class="br-vocab-list"><h4>Vocabulary</h4>${text.vocabulary.map((v) => `<p><mark class="br-vocab">${escapeHtml(v.word)}</mark> — ${escapeHtml(v.definition || "")}</p>`).join("")}</div>` : ""}
+        </article>
+        <section class="br-question-panel app-feature-card">
+          <div class="br-dots" role="group" aria-label="Questions">${dots}</div>
+          <p class="practice-kicker">Question ${qIndex + 1} of 5 · ${escapeHtml(question.type || "")}</p>
+          ${question.excerpt ? `<p class="question-excerpt">${escapeHtml(question.excerpt)}</p>` : ""}
+          <h3 class="br-stem">${escapeHtml(question.stem)}</h3>
+          <div class="br-listen-row"><button class="listen-button" type="button" data-action="build-reading-listen-q">🔊 Listen to the question</button></div>
+          <div class="choice-list">${choices}</div>
+          ${feedback}
+          ${answeredAll ? `<div class="feedback neutral"><p><strong>Text complete: ${correctCount}/5 correct.</strong> ${correctCount === 5 ? "Perfect reading! ⭐" : "Re-read the text and try the ones you missed."}</p></div>` : ""}
+          <div class="br-nav">
+            <button class="nav-button" type="button" data-action="build-reading-prev" ${qIndex === 0 ? "disabled" : ""}>Previous</button>
+            <button class="nav-button primary" type="button" data-action="build-reading-next" ${qIndex === 4 ? "disabled" : ""}>Next</button>
+          </div>
+          <div class="br-nav">
+            <button class="nav-button" type="button" data-action="build-reading-texts">All texts in Level ${level}</button>
+            ${textIdx < 9 ? `<button class="nav-button" type="button" data-action="build-reading-text" data-text="${escapeHtml(levelData.texts[textIdx + 1].id)}">Next text →</button>` : level < 100 ? `<button class="nav-button" type="button" data-action="build-reading-level" data-level="${level + 1}">Level ${level + 1} →</button>` : ""}
+          </div>
+        </section>
+      </div>
+      ${renderSecondaryFooter()}</section>`;
+  }
+  function speakBuildReadingFrom(fromIndex) {
+    const level = state.buildReadingLevel;
+    const { levelData } = buildLevelData(level);
+    const text = levelData?.texts.find((t) => t.id === state.buildReadingTextId);
+    if (!text) return;
+    if (!("speechSynthesis" in window)) { showToast("Read-aloud is not available in this browser."); return; }
+    const token = ++speechQueueToken;
+    window.speechSynthesis.cancel();
+    if (speechPauseTimer) clearTimeout(speechPauseTimer);
+    const voice = selectedVoice();
+    const normal = storageGet("passagePathSpeed") === "normal";
+    const rate = Math.min(0.98, 0.7 + (level / 100) * 0.26 + (normal ? 0.12 : 0));
+    const pauseMs = level <= 20 ? 600 : level <= 50 ? 450 : 320;
+    let index = Math.max(0, fromIndex || 0);
+    const speakNext = () => {
+      if (token !== speechQueueToken) return;
+      document.querySelectorAll(".br-sentence.speaking").forEach((el) => el.classList.remove("speaking"));
+      if (index >= text.sentences.length) { setAudioActive(false); return; }
+      const el = document.querySelector(`.br-sentence[data-index="${index}"]`);
+      if (el) { el.classList.add("speaking"); el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+      const utterance = new SpeechSynthesisUtterance(cleanSpeechText(text.sentences[index]).replace(/_+/g, " "));
+      if (voice) { utterance.voice = voice; utterance.lang = voice.lang; } else utterance.lang = "en-US";
+      utterance.rate = rate;
+      index += 1;
+      utterance.onend = () => { speechPauseTimer = setTimeout(speakNext, pauseMs); };
+      utterance.onerror = () => { if (token === speechQueueToken) speechPauseTimer = setTimeout(speakNext, pauseMs); };
+      activeUtterance = utterance;
+      window.speechSynthesis.speak(utterance);
+    };
+    setAudioActive(true);
+    showToast("Reading aloud — tap a sentence to start there");
+    speakNext();
+  }
+
   function renderDashboard() {
     const skillStats = gradeSkillStats(state.grade);
     const selectionGradeStatsValue = gradeSelectionStats(state.grade);
@@ -2441,9 +2620,9 @@
       <section class="dashboard-shell app-home grade-${state.grade}">
         <section class="hero-band app-home-summary">
           <div class="hero-copy">
-            <span class="kicker">${isBuild() ? "Build Your English · Grammar" : `${syllabusLabel()} · Grade ${state.grade} Reading Studio`}</span>
+            <span class="kicker">${isBuild() ? `Build Your English · ${state.track === "selections" ? "Reading" : "Grammar"}` : `${syllabusLabel()} · Grade ${state.grade} Reading Studio`}</span>
             <h2>PassagePath</h2>
-            <p>${isBuild() ? "Grammar step by step: explanation, examples, then practice" : "Reading, Grammar and Spelling Assessments"}</p>
+            <p>${isBuild() ? (state.track === "selections" ? "100 levels, 1,000 graded texts, five questions on every text" : "Grammar step by step: explanation, examples, then practice") : "Reading, Grammar and Spelling Assessments"}</p>
           </div>
           <div class="hero-meter" aria-label="${currentPercent}% ${usingSkills ? "average mastery" : "complete"}">
             <div class="meter-ring" style="--value: ${currentPercent}">
@@ -2461,7 +2640,7 @@
         <section class="grade-band app-picker-band" aria-label="Grade">
           <div>
             <div class="section-label">${isBuild() ? "Section" : "Current Grade"}</div>
-            ${isBuild() ? `<button class="grade-chip grade-1" type="button" data-action="intro-home">Grammar<span aria-hidden="true"></span></button>` : `<button class="grade-chip grade-${state.grade}" type="button" data-action="grade-sheet">Grade ${state.grade}<span aria-hidden="true"></span></button>`}
+            ${isBuild() ? `<button class="grade-chip grade-1" type="button" data-action="intro-home">${state.track === "selections" ? "Reading" : "Grammar"}<span aria-hidden="true"></span></button>` : `<button class="grade-chip grade-${state.grade}" type="button" data-action="grade-sheet">Grade ${state.grade}<span aria-hidden="true"></span></button>`}
             <button class="intro-change-path" type="button" data-action="intro-home">Syllabus · Grade · Track</button>
           </div>
           <div class="grade-list" role="group" aria-label="Choose grade">
@@ -2470,8 +2649,8 @@
         </section>
 
         ${isBuild() ? `<nav class="track-tabs app-segmented" aria-label="Build Your English branches">
-          <button class="track-tab grammar active" type="button" data-action="track" data-track="grammar"><span class="tab-mark grammar-mark" aria-hidden="true">GR</span><span>Grammar</span></button>
-          <button class="track-tab selections" type="button" data-action="intro-soon" data-name="Build Your English Reading"><span class="tab-mark selections-mark" aria-hidden="true">RD</span><span>Reading · Soon</span></button>
+          <button class="track-tab grammar ${state.track === "grammar" ? "active" : ""}" type="button" data-action="track" data-track="grammar"><span class="tab-mark grammar-mark" aria-hidden="true">GR</span><span>Grammar</span></button>
+          <button class="track-tab selections ${state.track === "selections" ? "active" : ""}" type="button" data-action="track" data-track="selections"><span class="tab-mark selections-mark" aria-hidden="true">RD</span><span>Reading</span></button>
           <button class="track-tab spelling" type="button" data-action="intro-soon" data-name="Build Your English Spelling"><span class="tab-mark spelling-mark" aria-hidden="true">SP</span><span>Spelling · Soon</span></button>
           <button class="track-tab skills" type="button" data-action="intro-soon" data-name="Build Your English Vocabulary"><span class="tab-mark skills-mark" aria-hidden="true">VB</span><span>Vocabulary · Soon</span></button>
         </nav>` : `<nav class="track-tabs app-segmented" aria-label="Reading assessment tracks">
@@ -2495,7 +2674,7 @@
         </nav>`}
 
         <section class="dashboard-grid app-tab-panel">
-          ${state.track === "skills" && !isLessonSyllabus() ? renderSkillsDashboard(masteryStats, currentPercent) : renderSelectionsDashboard()}
+          ${isBuild() && state.track === "selections" ? renderBuildReadingDashboard() : state.track === "skills" && !isLessonSyllabus() ? renderSkillsDashboard(masteryStats, currentPercent) : renderSelectionsDashboard()}
         </section>
 
         ${renderSecondaryFooter()}
@@ -3963,12 +4142,81 @@
       }
       if (track === "skills" && !isLessonSyllabus()) {
         state.skillId = firstSkillForGrade(state.grade)?.skill_id || state.skillId;
+      } else if (isBuild() && track === "selections") {
+        state.buildReadingTextId = "";
       } else {
         const first = currentGradeSelections()[0];
         if (first) state.selectionId = first.selection_id;
       }
       saveState();
       render({ direction: "push" });
+      return;
+    }
+
+
+    if (action === "build-reading-level") {
+      state.buildReadingLevel = Math.min(100, Math.max(1, Number(actionButton.dataset.level) || 1));
+      state.buildReadingTextId = "";
+      state.buildReadingQ = 0;
+      state.view = "buildreading";
+      saveState(); stopSpeech(false);
+      ensureBuildBand(buildBandOf(state.buildReadingLevel));
+      render({ direction: "push" });
+      return;
+    }
+    if (action === "build-reading-retry") {
+      delete buildReadingBands[buildBandOf(state.buildReadingLevel)];
+      ensureBuildBand(buildBandOf(state.buildReadingLevel));
+      render({ direction: "fade" });
+      return;
+    }
+    if (action === "build-reading-text") {
+      state.buildReadingTextId = actionButton.dataset.text || "";
+      state.buildReadingQ = 0;
+      state.view = "buildreading";
+      saveState(); stopSpeech(false);
+      render({ direction: "push" });
+      return;
+    }
+    if (action === "build-reading-texts") {
+      state.buildReadingTextId = "";
+      state.buildReadingQ = 0;
+      saveState(); stopSpeech(false);
+      render({ direction: "pop" });
+      return;
+    }
+    if (action === "build-reading-q" || action === "build-reading-prev" || action === "build-reading-next") {
+      const delta = action === "build-reading-prev" ? -1 : action === "build-reading-next" ? 1 : 0;
+      state.buildReadingQ = action === "build-reading-q"
+        ? Math.min(4, Math.max(0, Number(actionButton.dataset.index) || 0))
+        : Math.min(4, Math.max(0, state.buildReadingQ + delta));
+      saveState(); stopSpeech(false);
+      render({ direction: delta < 0 ? "pop" : "push" });
+      return;
+    }
+    if (action === "build-reading-answer") {
+      const { levelData } = buildLevelData(state.buildReadingLevel);
+      const text = levelData?.texts.find((t) => t.id === state.buildReadingTextId);
+      if (!text) return;
+      const index = Number(actionButton.dataset.index);
+      const record = { ...(buildReadingProgress[text.id] || {}) };
+      record[state.buildReadingQ] = index;
+      buildReadingProgress[text.id] = record;
+      writeJson(buildReadingProgressKey, buildReadingProgress);
+      saveState();
+      render({ direction: "fade" });
+      speakFeedback(index === text.questions[state.buildReadingQ].answer_index);
+      return;
+    }
+    if (action === "build-reading-listen") { speakBuildReadingFrom(0); return; }
+    if (action === "build-reading-sentence") { speakBuildReadingFrom(Number(actionButton.dataset.index) || 0); return; }
+    if (action === "build-reading-listen-q") {
+      const { levelData } = buildLevelData(state.buildReadingLevel);
+      const text = levelData?.texts.find((t) => t.id === state.buildReadingTextId);
+      const question = text?.questions[state.buildReadingQ];
+      if (!question) return;
+      const clean = (t) => String(t || "").replace(/_+/g, " ");
+      speak([clean(question.excerpt), clean(question.stem), "Now listen to the choices.", ...question.choices.map(clean)].filter(Boolean), { quiet: true });
       return;
     }
 
@@ -3986,7 +4234,7 @@
     if (action === "track") {
       state.track = ["selections","grammar","spelling"].includes(actionButton.dataset.track) ? actionButton.dataset.track : "skills";
       if (!loadedDataMatches()) { state.view = "dashboard"; saveState(); reloadWithoutIntro(); return; }
-      if ((state.track === "grammar" || state.track === "spelling" || (state.track === "skills" && isLessonSyllabus()))) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
+      if ((state.track === "grammar" || state.track === "spelling" || (state.track === "skills" && isLessonSyllabus())) && !(isBuild() && state.track === "selections")) { const first = currentGradeSelections()[0]; if (first) state.selectionId = first.selection_id; }
       if (state.track === "skills" && !isLessonSyllabus()) {
         state.skillId = (skillsForGrade(state.grade).find((skill) => skill.skill_id === state.skillId) || firstSkillForGrade(state.grade))?.skill_id || state.skillId;
       }

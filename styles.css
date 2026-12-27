@@ -3951,3 +3951,43 @@ summary:focus-visible {
 .mastery-standardized-shell{grid-template-columns:1fr}
 @media (max-width:760px){.mastery-score-box{min-width:76px}.mastery-score-box strong{font-size:23px}}
 @media (max-width:420px){.mastery-status{padding:12px}.mastery-dot{width:9px;height:9px}.mastery-dots{gap:3px}.mastery-score-box{min-width:68px;padding:8px 10px}}
+
+/* Build Your English Reading (v172) */
+.br-bands{display:grid;gap:14px;margin-top:14px}
+.br-band{background:linear-gradient(160deg,#fff7ed,#fdf2f8);border:2px solid rgba(190,24,93,.18);border-radius:18px;padding:14px;box-shadow:0 6px 0 rgba(190,24,93,.18)}
+.br-band-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.br-band-head span{opacity:.75;font-weight:700}
+.br-levels{display:grid;grid-template-columns:repeat(10,1fr);gap:8px}
+.br-level{min-height:48px;border:0;border-radius:14px;font-weight:900;font-size:16px;color:#fff;cursor:pointer;box-shadow:0 5px 0 rgba(0,0,0,.25);transition:transform .08s,box-shadow .08s}
+.br-level:active{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
+.br-level.current{outline:3px solid #f59e0b;outline-offset:2px}
+.br-band-1{background:linear-gradient(160deg,#fb7185,#e11d48)}.br-band-2{background:linear-gradient(160deg,#fb923c,#ea580c)}
+.br-band-3{background:linear-gradient(160deg,#facc15,#ca8a04)}.br-band-4{background:linear-gradient(160deg,#4ade80,#16a34a)}
+.br-band-5{background:linear-gradient(160deg,#2dd4bf,#0d9488)}.br-band-6{background:linear-gradient(160deg,#38bdf8,#0284c7)}
+.br-band-7{background:linear-gradient(160deg,#818cf8,#4f46e5)}.br-band-8{background:linear-gradient(160deg,#c084fc,#9333ea)}
+.br-band-9{background:linear-gradient(160deg,#f472b6,#db2777)}.br-band-10{background:linear-gradient(160deg,#fbbf24,#b45309)}
+.br-topbar{display:flex;align-items:center;gap:14px;margin:10px 0 14px}
+.br-topbar h2{margin:2px 0}
+.br-cefr{font-size:.55em;background:#0f766e;color:#fff;border-radius:999px;padding:3px 10px;vertical-align:middle}
+.br-player{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+.br-text-panel,.br-question-panel{padding:18px}
+.br-text{font-size:18px;line-height:1.75}
+.br-para{margin:0 0 14px}
+.br-poem .br-sentence{display:block}
+.br-sentence{cursor:pointer;border-radius:6px;padding:1px 2px}
+.br-sentence:hover{background:rgba(56,189,248,.18)}
+.br-sentence.speaking{background:#fde68a;box-shadow:0 0 0 2px #f59e0b}
+mark.br-vocab{background:linear-gradient(180deg,#fef08a,#fde047);border-radius:5px;padding:0 3px;font-weight:800;color:inherit}
+.br-vocab-list{margin-top:16px;border-top:2px dashed rgba(15,118,110,.3);padding-top:10px}
+.br-vocab-list p{margin:6px 0}
+.br-listen-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.br-hint,.br-note{opacity:.78;font-weight:700}
+.br-dots{display:flex;gap:8px;margin-bottom:10px}
+.br-dot{width:42px;height:42px;border-radius:50%;border:0;font-weight:900;cursor:pointer;background:#e2e8f0;box-shadow:0 4px 0 rgba(0,0,0,.2)}
+.br-dot:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.2)}
+.br-dot.current{outline:3px solid #0284c7;outline-offset:2px}
+.br-dot.right{background:#bbf7d0}.br-dot.wrong{background:#fecdd3}
+.br-stem{font-size:20px;line-height:1.4}
+.br-nav{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.br-nav .nav-button{flex:1}
+@media(max-width:820px){.br-player{grid-template-columns:1fr}.br-levels{grid-template-columns:repeat(5,1fr)}.br-text{font-size:17px}}
