@@ -17,7 +17,7 @@
   const premiumLevelStart = 4;
   const liveGrades = [1, 2, 3, 4, 5];
   const intoGrades = [1, 2, 3, 4, 5, 6];
-  const obelasGrades = [1, 2]; // Obelas Levels 1-2 live (v165); higher levels coming soon
+  const obelasGrades = [1, 2, 3, 4, 5]; // Obelas Levels 1-5 live (v174); G5 grammar/spelling U4-U5 Coming Soon (workbook missing in source)
   const defaultGrade = 4;
   const commercialConfig = window.PASSAGEPATH_COMMERCIAL_CONFIG || {
     APP_NAME: "PassagePath",
@@ -170,7 +170,16 @@
     ...intoSetsOf(window.OBELAS_G2_READING).map((set, i) => normalizeIntoSet(set, "selections", 2, i, "obelas")),
     ...intoSetsOf(window.OBELAS_G2_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 2, i, "obelas")),
     ...intoSetsOf(window.OBELAS_G2_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 2, i, "obelas")),
-    ...[1,2].flatMap((g) => intoSetsOf(window["OBELAS_G"+g+"_READING_SKILLS"]).map((set, i) => normalizeIntoSet(set, "skills", g, i, "obelas"))),
+    ...intoSetsOf(window.OBELAS_G3_READING).map((set, i) => normalizeIntoSet(set, "selections", 3, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G3_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 3, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G3_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 3, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G4_READING).map((set, i) => normalizeIntoSet(set, "selections", 4, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G4_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 4, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G4_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 4, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G5_READING).map((set, i) => normalizeIntoSet(set, "selections", 5, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G5_GRAMMAR).map((set, i) => normalizeIntoSet(set, "grammar", 5, i, "obelas")),
+    ...intoSetsOf(window.OBELAS_G5_SPELLING).map((set, i) => normalizeIntoSet(set, "spelling", 5, i, "obelas")),
+    ...[1,2,3,4,5].flatMap((g) => intoSetsOf(window["OBELAS_G"+g+"_READING_SKILLS"]).map((set, i) => normalizeIntoSet(set, "skills", g, i, "obelas"))),
   ];
   // ---- Build Your English: Grammar (v171) ----
   // 77 topics in 8 stages, explanation left / assessment right, levels
@@ -2394,7 +2403,7 @@
         </button>
         <button class="intro-card intro-obelas${isObelas() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="obelas" aria-pressed="${isObelas()}">
           <span class="intro-badge">LIVE · GRADES 1–2</span><b>Obelas</b>
-          <small>Grades 1–2 live · reading, skills, grammar &amp; spelling</small>
+          <small>Grades 1–5 live · reading, skills, grammar &amp; spelling</small>
         </button>
         <button class="intro-card intro-build${isBuild() ? " selected" : ""}" type="button" data-action="intro-syllabus" data-syllabus="build" aria-pressed="${isBuild()}">
           <span class="intro-badge">LIVE · GRAMMAR + READING</span><b>Build Your English</b>
@@ -2853,6 +2862,11 @@
     return `W${selection.week}`;
   }
   function renderSelectionCardsWithComing(gradeSelections) {
+    if (isObelas() && state.grade === 5 && (state.track === "grammar" || state.track === "spelling")) {
+      const label = state.track === "grammar" ? "Grammar" : "Spelling";
+      const soon = [4, 5].map((u) => renderComingCard({ title: `Unit ${u} ${label}`, code: `U${u}`, tone: "amber", status: "Coming Soon", meta: "Workbook Units 4–5 not yet supplied" })).join("");
+      return gradeSelections.map((entry, index) => renderSelectionCard(entry, index)).join("") + soon;
+    }
     if (!isInto() || state.track !== "selections") {
       return gradeSelections.map((entry, index) => renderSelectionCard(entry, index)).join("");
     }
