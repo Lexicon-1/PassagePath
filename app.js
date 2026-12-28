@@ -17,7 +17,7 @@
   const premiumLevelStart = 4;
   const liveGrades = [1, 2, 3, 4, 5];
   const intoGrades = [1, 2, 3, 4, 5, 6];
-  const obelasGrades = [1, 2, 3, 4, 5]; // Obelas Levels 1-5 live (v174); G5 grammar/spelling U4-U5 Coming Soon (workbook missing in source)
+  const obelasGrades = [1, 2, 3, 4, 5]; // Obelas Levels 1-5 live (v175, incl. G5 grammar/spelling U4-U5)
   const defaultGrade = 4;
   const commercialConfig = window.PASSAGEPATH_COMMERCIAL_CONFIG || {
     APP_NAME: "PassagePath",
@@ -2862,11 +2862,6 @@
     return `W${selection.week}`;
   }
   function renderSelectionCardsWithComing(gradeSelections) {
-    if (isObelas() && state.grade === 5 && (state.track === "grammar" || state.track === "spelling")) {
-      const label = state.track === "grammar" ? "Grammar" : "Spelling";
-      const soon = [4, 5].map((u) => renderComingCard({ title: `Unit ${u} ${label}`, code: `U${u}`, tone: "amber", status: "Coming Soon", meta: "Workbook Units 4–5 not yet supplied" })).join("");
-      return gradeSelections.map((entry, index) => renderSelectionCard(entry, index)).join("") + soon;
-    }
     if (!isInto() || state.track !== "selections") {
       return gradeSelections.map((entry, index) => renderSelectionCard(entry, index)).join("");
     }
